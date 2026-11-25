@@ -1,0 +1,25 @@
+import { network } from '../network/networkLayer'
+
+// Authorized people (faces that are not treated as intruders). Admin only on the server.
+export const personService = {
+  list: (propertyId, category) => network.get('/people/list', { propertyId, category }),
+  get: (propertyId, personId) => network.get('/people/get', { propertyId, personId }),
+  // form: name, category, phone, validUntil (yyyy-mm-dd), note and three pictures: front, left, right.
+  enroll: (propertyId, fields, photos) => {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(fields)) if (value) form.append(key, value)
+    for (const angle of ['front', 'left', 'right']) form.append(angle, photos[angle], `${angle}.jpg`)
+    return network.upload('/people/enroll', form, { propertyId })
+  },
+  // Is this picture good enough to enrol with (one face, big enough)?
+  checkPhoto: (propertyId, blob) => {
+    const form = new FormData()
+    form.append('image', blob, 'check.jpg')
+    return network.upload('/people/check-photo', form, { propertyId })
+  },
+  update: (propertyId, personId, details) => network.put('/people/update', details, { propertyId, personId }),
+  setAccess: (propertyId, personId, disabled) =>
+    network.post(disabled ? '/people/disable-access' : '/people/enable-access', undefined, { propertyId, personId }),
+  remove: (propertyId, personId) => network.delete('/people/delete', { propertyId, personId }),
+  photo: (propertyId, personId, angle) => network.image('/people/get-photo', { propertyId, personId, angle }),
+}
