@@ -5,8 +5,9 @@ import { cameraService } from '../services/cameraService'
 // The wall annotation is stored as fractions of exactly this picture, so the size must be the real one.
 // Only phone cameras can give a picture through the server; for CCTV the person can choose a picture file instead
 // (same shape as the camera's frames).
-export function useSnapshot(propertyId, cameraId) {
-  const [state, setState] = useState({ picture: null, loading: !!cameraId, error: null })
+// auto: false = take nothing until the person asks (reload), so they choose the moment.
+export function useSnapshot(propertyId, cameraId, { auto = true } = {}) {
+  const [state, setState] = useState({ picture: null, loading: auto && !!cameraId, error: null })
   const urlRef = useRef(null)
 
   const setPicture = useCallback((blob, width, height) => {
@@ -28,9 +29,9 @@ export function useSnapshot(propertyId, cameraId) {
   }, [propertyId, cameraId, setPicture])
 
   useEffect(() => {
-    load()
+    if (auto) load()
     return () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current) }
-  }, [load])
+  }, [load, auto])
 
   // Use a picture file the person chose.
   const useFile = useCallback((file) => new Promise((resolve) => {

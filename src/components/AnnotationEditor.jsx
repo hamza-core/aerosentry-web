@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import PointPicker from './PointPicker'
-import { Button, Card, ErrorText, Icon, Notice, PageSkeleton } from './ui'
+import { Button, Card, ErrorText, Icon, Notice } from './ui'
 import { useSnapshot } from '../lib/useSnapshot'
 import { annotationFromEdges, wallOutline, MAX_EDGE_POINTS } from '../lib/domain'
 
@@ -8,7 +8,7 @@ import { annotationFromEdges, wallOutline, MAX_EDGE_POINTS } from '../lib/domain
 // camera, then along its BOTTOM edge: 2 taps for a straight edge, one more at every corner or step. The intrusion model
 // works from exactly these lines, so they decide what it watches.
 export default function AnnotationEditor({ propertyId, cameraId, initial, submitLabel, busy, error, onSubmit }) {
-  const { picture, loading, error: pictureError, reload, useFile } = useSnapshot(propertyId, cameraId)
+  const { picture, loading, error: pictureError, reload, useFile } = useSnapshot(propertyId, cameraId, { auto: false })
   const [edges, setEdges] = useState({ top: [], bottom: [], current: 'top' })
   const seeded = useRef(false)
   const fileInput = useRef(null)
@@ -23,15 +23,16 @@ export default function AnnotationEditor({ propertyId, cameraId, initial, submit
     }
   }, [initial, picture])
 
-  if (loading && !picture) return <PageSkeleton rows={2} />
-
+  // Nothing is taken until the person asks, so they choose the moment (nobody in the way, phone in its final position).
   if (!picture) {
     return (
-      <Card title="No picture from the camera">
+      <Card title="Grab a frame from the camera" sub="You will draw the wall on this frame">
         <div className="stack">
-          <Notice tone="warn" title={pictureError}>The server can take pictures from phone cameras only. For a CCTV camera, choose a picture file with the same shape as the camera's frames.</Notice>
+          {pictureError
+            ? <Notice tone="warn" title={pictureError}>Check that the camera is on and try again. The server can take pictures from phone cameras only: for a CCTV camera, choose a picture file with the same shape as the camera's frames.</Notice>
+            : <p className="footnote">Put the camera in its final position and keep the whole wall in view. When the scene is clear, grab the frame.</p>}
           <div className="btn-row">
-            <Button variant="secondary" icon="refresh" onClick={reload}>Try again</Button>
+            <Button icon="camera" busy={loading} onClick={reload}>Grab frame</Button>
             <Button variant="secondary" icon="upload" onClick={() => fileInput.current.click()}>Choose a picture file…</Button>
             <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => e.target.files[0] && useFile(e.target.files[0])} />
           </div>
@@ -90,6 +91,7 @@ export default function AnnotationEditor({ propertyId, cameraId, initial, submit
             ))}
           </ol>
         </Card>
+        <div className="btn-row"><Button variant="secondary" small icon="refresh" busy={loading} onClick={reload}>Grab again</Button></div>
         <ErrorText message={error} />
         <p className="footnote">A straight edge needs 2 points. Add one wherever the edge bends, and keep tapping in order from one end to the other. The system watches the wall between these two lines. Keep the camera and its picture size fixed afterwards: if the camera moves, mark the wall again.</p>
       </div>
