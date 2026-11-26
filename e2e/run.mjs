@@ -124,10 +124,14 @@ try {
   // ================= wall: annotate on the real picture, cells, grid, routes
   await nav('Perimeter'); await clickText('a', 'Create wall')
   await fill('Wall name', 'North wall'); await clickText('button', 'Next: annotate wall')
-  check(await text('Tap the top edge, LEFT end'.replace('top edge', 'top edge')), 'annotation: a real picture from the camera is shown with instructions')
+  check(await text('Tap along the TOP edge'), 'annotation: a real picture from the camera is shown with instructions')
   await page.waitForSelector('[data-testid=picker] img', { timeout: 8000 })
-  await clickPicker(0.10, 0.30); await clickPicker(0.90, 0.30); await clickPicker(0.10, 0.80); await clickPicker(0.90, 0.80)
-  check(await text('Drag a point to adjust it'), 'annotation: four clicks mark the wall')
+  // 3 points along each edge, with a step in the middle: one more than the old 2-point limit
+  await clickPicker(0.10, 0.30); await clickPicker(0.50, 0.26); await clickPicker(0.90, 0.30)
+  await clickText('button', 'Top edge done')
+  await clickPicker(0.10, 0.80); await clickPicker(0.50, 0.84); await clickPicker(0.90, 0.80)
+  await clickText('button', 'Undo'); await clickPicker(0.90, 0.80)
+  check(await text('drag a point to adjust it') && await page.$$eval('[data-testid^=handle-]', (h) => h.map((e) => e.textContent).join(' ')) === 'T1 T2 T3 B1 B2 B3', 'annotation: three taps along each edge mark the wall (undo works)')
   const geometry = await page.evaluate(() => { const w = document.querySelector('[data-testid=picker]').getBoundingClientRect(); const i = document.querySelector('[data-testid=picker] img').getBoundingClientRect(); return { dw: Math.abs(w.width - i.width), dh: Math.abs(w.height - i.height) } })
   check(geometry.dw < 1.5 && geometry.dh < 1.5, `annotation: the clickable box is exactly the photo (off by ${geometry.dw.toFixed(1)} x ${geometry.dh.toFixed(1)} px), so saved fractions match the real picture`)
   await shot('04-annotate')
@@ -163,6 +167,15 @@ try {
   await page.click('[data-testid=sq-1-2]'); await clickText('button', 'Save route for A2')
   check(await text('A2: route saved'), 'mapping: A2 is linked')
   await shot('06-mapping')
+  {   // what was really stored, and does opening the wall again bring every point back?
+    const token = await loginToken(admin); const props = (await api('GET', '/properties/list', { token })).body
+    const walls = (await api('GET', `/walls/list?propertyId=${props[0].id}`, { token })).body; const north = walls.find((w) => w.name === 'North wall')
+    const near = (pts, want) => pts.length === want.length && pts.every(([x, y], k) => Math.abs(x - want[k][0]) < 0.01 && Math.abs(y - want[k][1]) < 0.01)
+    check(near(north.wallTopPoints, [[0.1, 0.3], [0.5, 0.26], [0.9, 0.3]]) && near(north.wallBottomPoints, [[0.1, 0.8], [0.5, 0.84], [0.9, 0.8]]), 'annotation: the server stored all six points, in the tapped order')
+    const back = page.url(); await go(`/perimeter/walls/${north.id}/annotate`); await page.waitForSelector('[data-testid=handle-5]', { timeout: 8000 }).catch(() => {})
+    check(await page.$$eval('[data-testid^=handle-]', (h) => h.length) === 6, 'annotation: editing the wall again starts with all six points')
+    await page.goto(back, { waitUntil: 'domcontentloaded' }); await sleep(600)
+  }
   await go(new URL(page.url()).pathname.replace('/mapping', ''))
   await clickText('button', 'Check if ready')
   check(await text('This wall is ready'), 'wall detail: the server says the wall is ready')

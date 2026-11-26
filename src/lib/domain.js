@@ -39,7 +39,7 @@ export const usesRtspPath = (camera) => camera.sourceType === 'MobileApp' && (ca
 
 // How far the setup of a property has got. Drives the Overview checklist.
 export function computeSetup({ cameras = [], walls = [], grids = [], responseOn = false }) {
-  const annotated = walls.length > 0 && walls.every((w) => w.wallTopPoints?.length === 2 && w.wallBottomPoints?.length === 2)
+  const annotated = walls.length > 0 && walls.every((w) => w.wallTopPoints?.length >= 2 && w.wallBottomPoints?.length >= 2)
   const cellsMarked = walls.length > 0 && walls.every((w) => w.cells.length > 0)
   // The backend calls a wall ready ("Valid") when it has cells, a grid, the camera's grid position and a route per cell.
   const mapped = walls.length > 0 && walls.every((w) => w.laserGridId && w.cameraGridRow != null && w.cells.length > 0 && w.cells.every((c) => c.route.length > 0))
@@ -79,9 +79,23 @@ export function wallState(wall) {
   return { label: 'Ready', tone: 'ok' }
 }
 
-// Order the four annotation points: the first two are the TOP edge, the last two the BOTTOM edge, each left to right.
-export function annotationFromPoints(points, width, height) {
+// A wall edge is a line through 2 to 100 points that follows the wall (the server's limits).
+export const MAX_EDGE_POINTS = 100
+
+// The two edges as the server wants them. Points stay in the order they were tapped, so an edge can follow corners and
+// steps. A plain 2-point edge is stored left to right, whichever end was tapped first.
+export function annotationFromEdges(top, bottom, width, height) {
   const toXY = (p) => [Number(p.x.toFixed(5)), Number(p.y.toFixed(5))]
-  const edge = (a, b) => [a, b].sort((p, q) => p.x - q.x).map(toXY)
-  return { frameWidth: width, frameHeight: height, wallTopPoints: edge(points[0], points[1]), wallBottomPoints: edge(points[2], points[3]) }
+  const edge = (points) => (points.length === 2 ? [...points].sort((p, q) => p.x - q.x) : points).map(toXY)
+  return { frameWidth: width, frameHeight: height, wallTopPoints: edge(top), wallBottomPoints: edge(bottom) }
+}
+
+// The area between the two edges, for drawing: along the top, then back along the bottom. The bottom edge may have been
+// tapped in either direction, so it is walked starting from the end nearest to where the top edge finishes.
+export function wallOutline(top, bottom) {
+  if (top.length < 2 || bottom.length < 2) return []
+  const from = top[top.length - 1]
+  const distance = (p) => Math.hypot(p.x - from.x, p.y - from.y)
+  const startsNear = distance(bottom[0]) <= distance(bottom[bottom.length - 1])
+  return [...top, ...(startsNear ? bottom : [...bottom].reverse())]
 }

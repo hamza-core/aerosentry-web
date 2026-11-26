@@ -8,7 +8,7 @@ import { useAction, useLoad } from '../lib/hooks'
 import { useSnapshot } from '../lib/useSnapshot'
 import { perimeterService } from '../services/perimeterService'
 import { meters } from '../lib/format'
-import { wallRequest, wallState } from '../lib/domain'
+import { wallRequest, wallState, wallOutline } from '../lib/domain'
 
 const pt = ([x, y]) => ({ x, y })
 export const cellShape = (cell, extra = {}) => ({
@@ -36,7 +36,7 @@ export default function WallDetail() {
   const linked = w.cells.length > 0 && w.cells.every((c) => c.route.length)
 
   const shapes = [
-    { id: 'wall', points: [w.wallTopPoints[0], w.wallTopPoints[1], w.wallBottomPoints[1], w.wallBottomPoints[0]].map(pt), tone: 'accent', fill: 'var(--accent)', dashed: true },
+    { id: 'wall', points: wallOutline(w.wallTopPoints.map(pt), w.wallBottomPoints.map(pt)), tone: 'accent', fill: 'var(--accent)', dashed: true },
     ...w.cells.map((c) => cellShape(c)),
   ]
 

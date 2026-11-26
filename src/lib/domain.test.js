@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { annotationFromPoints, checkEmail, checkIP, checkPassword, checkPort, computeSetup, parseCoordinate, usesRtspPath, wallRequest, wallState } from './domain'
+import { annotationFromEdges, wallOutline, checkEmail, checkIP, checkPassword, checkPort, computeSetup, parseCoordinate, usesRtspPath, wallRequest, wallState } from './domain'
 import { alertStatus, actionSentence, meters } from './format'
 
 describe('input rules (the same as the iOS app)', () => {
@@ -35,12 +35,28 @@ describe('which stream a phone camera uses', () => {
   })
 })
 
-describe('annotation points', () => {
-  it('top edge = first two points, bottom edge = last two, each edge left to right', () => {
-    const pts = [{ x: 0.9, y: 0.3 }, { x: 0.1, y: 0.31 }, { x: 0.8, y: 0.8 }, { x: 0.2, y: 0.79 }]   // tapped right-to-left
-    expect(annotationFromPoints(pts, 640, 480)).toEqual({
+describe('wall edges', () => {
+  const p = (x, y) => ({ x, y })
+  it('a 2-point edge is stored left to right, whichever end was tapped first', () => {
+    expect(annotationFromEdges([p(0.9, 0.3), p(0.1, 0.31)], [p(0.8, 0.8), p(0.2, 0.79)], 640, 480)).toEqual({
       frameWidth: 640, frameHeight: 480, wallTopPoints: [[0.1, 0.31], [0.9, 0.3]], wallBottomPoints: [[0.2, 0.79], [0.8, 0.8]],
     })
+  })
+  it('a longer edge keeps the tapping order, so it can turn back on itself', () => {
+    const a = annotationFromEdges([p(0.1, 0.4), p(0.6, 0.4), p(0.5, 0.9), p(0.7, 0.9)], [p(0.9, 0.8), p(0.5, 0.8), p(0.1, 0.8)], 640, 480)
+    expect(a.wallTopPoints).toEqual([[0.1, 0.4], [0.6, 0.4], [0.5, 0.9], [0.7, 0.9]])
+    expect(a.wallBottomPoints).toEqual([[0.9, 0.8], [0.5, 0.8], [0.1, 0.8]])
+  })
+  it('the outline walks back along the bottom edge from its nearer end, in either tapping direction', () => {
+    const top = [p(0.1, 0.3), p(0.9, 0.3)], leftToRight = [p(0.1, 0.8), p(0.5, 0.8), p(0.9, 0.8)]
+    const expected = [...top, ...[...leftToRight].reverse()]
+    expect(wallOutline(top, leftToRight)).toEqual(expected)
+    expect(wallOutline(top, [...leftToRight].reverse())).toEqual(expected)
+    expect(wallOutline([p(0, 0)], leftToRight)).toEqual([])
+  })
+  it('a wall with long edges counts as marked in the setup checklist', () => {
+    const wall = { wallTopPoints: [[0, 0], [0.5, 0], [1, 0]], wallBottomPoints: [[0, 1], [1, 1]], cells: [{ route: [] }] }
+    expect(computeSetup({ walls: [wall] }).wallsMarked).toBe(true)
   })
 })
 
