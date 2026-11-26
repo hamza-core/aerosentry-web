@@ -21,6 +21,7 @@ export function useTitle(title, trail = []) {
 const NAV = [
   { group: 'Monitor', items: [
     { to: '/', label: 'Overview', icon: 'dashboard', end: true },
+    { to: '/live', label: 'Live detection', icon: 'eye' },
     { to: '/incidents', label: 'Incidents', icon: 'alert', badge: true },
     { to: '/cameras', label: 'Cameras', icon: 'video' },
     { to: '/perimeter', label: 'Perimeter', icon: 'shield' },
@@ -97,6 +98,7 @@ export default function Layout() {
     const go = (to) => () => navigate(to)
     const items = [
       { id: 'overview', label: 'Overview', icon: 'dashboard', run: go('/') },
+      { id: 'live', label: 'Live detection', icon: 'eye', run: go('/live') },
       { id: 'incidents', label: 'Incidents', icon: 'alert', hint: open ? `${open} open` : undefined, run: go('/incidents') },
       { id: 'cameras', label: 'Cameras', icon: 'video', run: go('/cameras') },
       { id: 'perimeter', label: 'Perimeter: walls and laser grids', icon: 'shield', run: go('/perimeter') },

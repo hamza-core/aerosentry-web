@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTitle } from '../components/Layout'
+import LiveDetection from '../components/LiveDetection'
 import { Badge, Button, Card, Confirm, ErrorText, Field, KV, Notice, PageHeader, PageSkeleton } from '../components/ui'
 import { useSession } from '../state/session'
 import { useAction, useLoad, useOnAlertsChanged } from '../lib/hooks'
@@ -61,6 +62,11 @@ export default function IncidentDetail() {
 
       <div className="grid main-side">
         <div className="stack">
+          {alertStatus(a.status).active ? (
+            <Card title="Live now" sub="What the model sees at this wall (while it is watched)">
+              <LiveDetection propertyId={a.propertyId} wallId={a.wallId} label={a.wallName} />
+            </Card>
+          ) : null}
           <Card title="Alarm picture" sub="Taken at the moment of the alarm">
             {picture ? <img src={picture} alt="The moment of the alarm" style={{ borderRadius: 10, width: '100%', maxWidth: 720, display: 'block' }} /> : <p className="muted">No picture was kept for this alarm.</p>}
           </Card>

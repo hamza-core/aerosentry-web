@@ -8,6 +8,7 @@ import Register from './pages/Register'
 import Onboarding from './pages/Onboarding'
 import Overview from './pages/Overview'
 import Incidents from './pages/Incidents'
+import LiveDetectionPage from './pages/LiveDetectionPage'
 import IncidentDetail from './pages/IncidentDetail'
 import Cameras from './pages/Cameras'
 import AddCamera from './pages/AddCamera'
@@ -86,6 +87,7 @@ export default function App() {
       <Route path="/onboarding" element={<OnboardingGate />} />
       <Route element={<Protected />}>
         <Route index element={<Overview />} />
+        <Route path="live" element={<LiveDetectionPage />} />
         <Route path="incidents" element={<Incidents />} />
         <Route path="incidents/:id" element={<IncidentDetail />} />
         <Route path="cameras" element={<Cameras />} />

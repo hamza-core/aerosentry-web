@@ -38,9 +38,9 @@ async function messageFrom(response) {
   return `Server error (${response.status})`
 }
 
-async function perform(method, path, { query, body, form, headers = {} } = {}) {
+async function perform(method, path, { query, body, form, headers = {}, signal } = {}) {
   const token = tokenStore.read()
-  const init = { method, headers: { ...headers } }
+  const init = { method, headers: { ...headers }, signal }
   if (token) init.headers.Authorization = `Bearer ${token}`
   if (form) {
     init.body = form                               // multipart: the browser sets the Content-Type with its boundary
@@ -68,6 +68,8 @@ async function json(response) {
 }
 
 export const network = {
+  // A reply that is read piece by piece while it arrives (the live detection picture stream). Same token, same errors.
+  stream: (path, query, signal) => perform('GET', path, { query, signal }),
   async get(path, query) { return json(await perform('GET', path, { query })) },
   async send(path, method, body, query) { return json(await perform(method, path, { body, query })) },
   async post(path, body, query) { return json(await perform('POST', path, { body, query })) },
