@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import PointPicker from './PointPicker'
+import LiveVideo from './LiveVideo'
+import { usePropertyData } from '../state/propertyData'
 import { Button, Card, ErrorText, Icon, Notice } from './ui'
 import { useSnapshot } from '../lib/useSnapshot'
 import { annotationFromEdges, wallOutline, MAX_EDGE_POINTS } from '../lib/domain'
@@ -8,7 +10,8 @@ import { annotationFromEdges, wallOutline, MAX_EDGE_POINTS } from '../lib/domain
 // camera, then along its BOTTOM edge: 2 taps for a straight edge, one more at every corner or step. The intrusion model
 // works from exactly these lines, so they decide what it watches.
 export default function AnnotationEditor({ propertyId, cameraId, initial, submitLabel, busy, error, onSubmit }) {
-  const { picture, loading, error: pictureError, reload, useFile } = useSnapshot(propertyId, cameraId, { auto: false })
+  const { picture, loading, error: pictureError, reload, clear, useFile } = useSnapshot(propertyId, cameraId, { auto: false })
+  const camera = usePropertyData().cameras.find((c) => c.id === cameraId)
   const [edges, setEdges] = useState({ top: [], bottom: [], current: 'top' })
   const seeded = useRef(false)
   const fileInput = useRef(null)
@@ -23,21 +26,27 @@ export default function AnnotationEditor({ propertyId, cameraId, initial, submit
     }
   }, [initial, picture])
 
-  // Nothing is taken until the person asks, so they choose the moment (nobody in the way, phone in its final position).
+  // First the live video, so the person sees the scene and chooses the moment; "Grab frame" then takes the picture to
+  // draw on. The video closes its connection to the camera once the frame is shown.
   if (!picture) {
     return (
-      <Card title="Grab a frame from the camera" sub="You will draw the wall on this frame">
-        <div className="stack">
-          {pictureError
-            ? <Notice tone="warn" title={pictureError}>Check that the camera is on and try again. The server can take pictures from phone cameras only: for a CCTV camera, choose a picture file with the same shape as the camera's frames.</Notice>
-            : <p className="footnote">Put the camera in its final position and keep the whole wall in view. When the scene is clear, grab the frame.</p>}
-          <div className="btn-row">
-            <Button icon="camera" busy={loading} onClick={reload}>Grab frame</Button>
-            <Button variant="secondary" icon="upload" onClick={() => fileInput.current.click()}>Choose a picture file…</Button>
-            <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => e.target.files[0] && useFile(e.target.files[0])} />
-          </div>
+      <div className="grid main-side">
+        {camera ? <LiveVideo camera={camera} /> : <Card><p className="footnote">Loading the camera…</p></Card>}
+        <div className="stack sticky">
+          <Card title="Grab a frame" sub="You will draw the wall on this frame">
+            <div className="stack">
+              {pictureError
+                ? <Notice tone="warn" title={pictureError}>Check that the camera is on and try again. The server can take pictures from phone cameras only: for a CCTV camera, choose a picture file with the same shape as the camera's frames.</Notice>
+                : <p className="footnote">Watch the live video. Put the camera in its final position with the whole wall in view, and when the scene is clear, grab the frame.</p>}
+              <div className="btn-row">
+                <Button icon="camera" busy={loading} onClick={reload}>Grab frame</Button>
+                <Button variant="secondary" icon="upload" onClick={() => fileInput.current.click()}>Choose a picture file…</Button>
+                <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => e.target.files[0] && useFile(e.target.files[0])} />
+              </div>
+            </div>
+          </Card>
         </div>
-      </Card>
+      </div>
     )
   }
 
@@ -91,7 +100,7 @@ export default function AnnotationEditor({ propertyId, cameraId, initial, submit
             ))}
           </ol>
         </Card>
-        <div className="btn-row"><Button variant="secondary" small icon="refresh" busy={loading} onClick={reload}>Grab again</Button></div>
+        <div className="btn-row"><Button variant="secondary" small icon="video" onClick={clear}>Back to live video</Button></div>
         <ErrorText message={error} />
         <p className="footnote">A straight edge needs 2 points. Add one wherever the edge bends, and keep tapping in order from one end to the other. The system watches the wall between these two lines. Keep the camera and its picture size fixed afterwards: if the camera moves, mark the wall again.</p>
       </div>

@@ -20,12 +20,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---- a fake phone camera: /shot.jpg and a /video picture stream, like the IP Webcam app
 const jpeg = fs.readFileSync(SHOT)
+let openVideos = 0
 const phone = http.createServer((req, res) => {
   if (req.url.startsWith('/shot.jpg')) { res.setHeader('Content-Type', 'image/jpeg'); return res.end(jpeg) }
   if (req.url.startsWith('/video')) {
     res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Access-Control-Allow-Origin': '*' })
     const send = () => { res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`); res.write(jpeg); res.write('\r\n') }
-    send(); const t = setInterval(send, 300); req.on('close', () => clearInterval(t)); return
+    openVideos++; send(); const t = setInterval(send, 300); req.on('close', () => { clearInterval(t); openVideos-- }); return
   }
   res.statusCode = 404; res.end()
 })
@@ -124,8 +125,9 @@ try {
   // ================= wall: annotate on the real picture, cells, grid, routes
   await nav('Perimeter'); await clickText('a', 'Create wall')
   await fill('Wall name', 'North wall'); await clickText('button', 'Next: annotate wall')
-  check(await text('Grab a frame from the camera') && !(await page.$('[data-testid=picker]')), 'annotation: nothing is taken until asked: a Grab frame button is shown')
-  await sleep(1200); check(!(await page.$('[data-testid=picker]')), 'annotation: still no picture a moment later')
+  const playing = () => page.waitForFunction(() => { const i = document.querySelector('.video img.live'); return i && i.naturalWidth > 0 && document.querySelector('.live-badge') }, { timeout: 10000 }).then(() => true, () => false)
+  check(await playing() && !(await page.$('[data-testid=picker]')), 'annotation: the live video plays first, with nothing to draw on yet')
+  await shot('04a-annotate-live')
   await clickText('button', 'Grab frame')
   check(await text('Tap along the TOP edge'), 'annotation: after Grab frame the camera picture is shown with instructions')
   await page.waitForSelector('[data-testid=picker] img', { timeout: 8000 })
@@ -134,8 +136,11 @@ try {
   await clickText('button', 'Top edge done')
   await clickPicker(0.10, 0.80); await clickPicker(0.50, 0.84); await clickPicker(0.90, 0.80)
   await clickText('button', 'Undo'); await clickPicker(0.90, 0.80)
-  await clickText('button', 'Grab again'); await sleep(1500)
-  check(await page.$$eval('[data-testid^=handle-]', (h) => h.length) === 6, 'annotation: Grab again takes a new frame and keeps the points')
+  await clickText('button', 'Back to live video')
+  check(await playing() && !(await page.$('[data-testid=picker]')), 'annotation: "Back to live video" shows the video again')
+  await clickText('button', 'Grab frame'); await page.waitForSelector('[data-testid=handle-5]', { timeout: 8000 }).catch(() => {})
+  check(await page.$$eval('[data-testid^=handle-]', (h) => h.length) === 6, 'annotation: grabbing a new frame keeps the points')
+  await sleep(800); check(openVideos === 0, `annotation: the video connection to the camera is closed while drawing (open: ${openVideos})`)
   check(await text('drag a point to adjust it') && await page.$$eval('[data-testid^=handle-]', (h) => h.map((e) => e.textContent).join(' ')) === 'T1 T2 T3 B1 B2 B3', 'annotation: three taps along each edge mark the wall (undo works)')
   const geometry = await page.evaluate(() => { const w = document.querySelector('[data-testid=picker]').getBoundingClientRect(); const i = document.querySelector('[data-testid=picker] img').getBoundingClientRect(); return { dw: Math.abs(w.width - i.width), dh: Math.abs(w.height - i.height) } })
   check(geometry.dw < 1.5 && geometry.dh < 1.5, `annotation: the clickable box is exactly the photo (off by ${geometry.dw.toFixed(1)} x ${geometry.dh.toFixed(1)} px), so saved fractions match the real picture`)

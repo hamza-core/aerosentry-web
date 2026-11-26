@@ -42,5 +42,8 @@ export function useSnapshot(propertyId, cameraId, { auto = true } = {}) {
     probe.src = url
   }), [setPicture])
 
-  return { ...state, reload: load, useFile }
+  // Drop the picture (back to the live video).
+  const clear = useCallback(() => setState({ picture: null, loading: false, error: null }), [])
+
+  return { ...state, reload: load, clear, useFile }
 }
