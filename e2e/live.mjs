@@ -78,6 +78,8 @@ try {
   const before = await page.evaluate(() => new Set(document.body.innerText.match(/INC-\d+/g)).size)
   check(await wait((n) => new Set(document.body.innerText.match(/INC-\d+/g)).size > n, 75000, before), 'a SECOND climb, after the empty pause, raises a SECOND incident on the open screen')
   list = await alerts(); check(list.length === 2 && list.every((a) => a.cellLabel), `two incidents saved, both with a cell (${list.map((a) => `${a.incidentCode} ${a.cellLabel}`).join(', ')})`)
+  const events = await api('GET', `/detection/list-events?propertyId=${P}&wallId=${wall.id}`, { token }); const rows = Array.isArray(events) ? events : events.items
+  check(rows.length === 2 && rows.every((e) => e.timestampSeconds > 5), `the worker's frame times arrive (alarms at ${rows.map((e) => e.timestampSeconds.toFixed(1)).join(' s, ')} s into the stream; they were all 0 before)`)
   await nav('Live detection'); check(await previewLive(15000), 'live page: still live after moving between pages')
   worker.kill('SIGINT'); await sleep(500)
   check(await wait(() => !!document.querySelector('[data-live-detection=waiting]'), 25000), 'live page: when the worker stops, it stops claiming to be live')
