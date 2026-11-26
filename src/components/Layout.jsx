@@ -69,6 +69,7 @@ export default function Layout() {
   useEffect(() => {
     const onState = (e) => setLive(e.detail)
     window.addEventListener(LIVE_STATE, onState)
+    setLive(getLiveState())        // the connection may have gone live before this screen began listening (right after sign-in it does)
     return () => window.removeEventListener(LIVE_STATE, onState)
   }, [])
 

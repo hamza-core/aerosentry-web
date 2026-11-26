@@ -46,6 +46,7 @@ let worker = null; let log = ''
 try {
   await page.goto(`${WEB}/login`, { waitUntil: 'domcontentloaded' }); await page.waitForSelector('input[type=email]')
   await page.type('input[type=email]', email); await page.type('input[type=password]', password); await click('button', 'Sign In'); await text('Live Yard')
+  check(await wait(() => document.querySelector('[data-testid=live-pill]')?.textContent.trim() === 'Live', 8000), 'top bar: shows Live right after signing in')
   await nav('Live detection'); check(await text('No wall is being watched'), 'live page: says nothing is watched before activation')
   await nav('Settings'); await click('a', 'Automatic response')
   check(await text('Running'), 'response: the model is shown as running')
