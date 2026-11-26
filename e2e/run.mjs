@@ -103,6 +103,7 @@ try {
   await fill('Full name', admin.name); await fill('Email', admin.email); await fill('Password (at least', admin.password); await fill('Confirm password', admin.password)
   await clickText('button', 'Create Account')
   check(await text('Add your first property'), 'registering signs in and asks for the first property')
+  await sleep(400)       // right after sign-in the form is rebuilt once (shown for about 12 ms, measured): wait for the one that stays
   await fill('Name', 'E2E Head Office'); await fill('Address', '12 Secret Street'); await fill('Latitude', '31.5'); await fill('Longitude', '74.3')
   await clickText('button', 'Register and Continue')
   check(await text('E2E Head Office') && await text('Setup'), 'the property is created and the Overview shows the setup checklist')
@@ -182,11 +183,13 @@ try {
   const cam = (await api('GET', `/cameras/list?propertyId=${prop.id}`, { token: adminToken })).body[0]
   let alarmWall = null
   if (FRAMES) {
-    alarmWall = (await api('POST', `/walls/create?propertyId=${prop.id}`, { token: adminToken, body: { name: 'Alarm wall', cameraId: cam.id, frameWidth: 478, frameHeight: 850, wallTopPoints: [[0.1, 0.4], [0.9, 0.4]], wallBottomPoints: [[0.1, 0.6], [0.9, 0.6]] } })).body
+    // The wall lines must belong to the frames being sent: WALL_FILE gives them (default: the old portrait test video).
+    const lines = process.env.WALL_FILE ? JSON.parse(fs.readFileSync(process.env.WALL_FILE, 'utf8')) : { frameWidth: 478, frameHeight: 850, wallTopPoints: [[0.1, 0.4], [0.9, 0.4]], wallBottomPoints: [[0.1, 0.6], [0.9, 0.6]] }
+    alarmWall = (await api('POST', `/walls/create?propertyId=${prop.id}`, { token: adminToken, body: { name: 'Alarm wall', cameraId: cam.id, ...lines } })).body
     const q = (l, a, b) => ({ label: l, lengthMeters: 10, topLeft: [a, 0.5], bottomLeft: [a, 0.9], topRight: [b, 0.5], bottomRight: [b, 0.9] })
     await api('PUT', `/walls/save-cells?propertyId=${prop.id}&wallId=${alarmWall.id}`, { token: adminToken, body: [q('B1', 0.05, 0.45), q('B2', 0.55, 0.95)] })
     const grid = (await api('GET', `/laser-grids/list?propertyId=${prop.id}`, { token: adminToken })).body[0]
-    await api('PUT', `/walls/update?propertyId=${prop.id}&wallId=${alarmWall.id}`, { token: adminToken, body: { name: 'Alarm wall', cameraId: cam.id, frameWidth: 478, frameHeight: 850, wallTopPoints: [[0.1, 0.4], [0.9, 0.4]], wallBottomPoints: [[0.1, 0.6], [0.9, 0.6]], laserGridId: grid.id, cameraGridRow: 0, cameraGridCol: 2 } })
+    await api('PUT', `/walls/update?propertyId=${prop.id}&wallId=${alarmWall.id}`, { token: adminToken, body: { name: 'Alarm wall', cameraId: cam.id, ...lines, laserGridId: grid.id, cameraGridRow: 0, cameraGridCol: 2 } })
     const w = (await api('GET', `/walls/get?propertyId=${prop.id}&wallId=${alarmWall.id}`, { token: adminToken })).body
     await api('PUT', `/walls/set-cell-route?propertyId=${prop.id}&wallId=${alarmWall.id}&cellId=${w.cells[0].id}`, { token: adminToken, body: [{ row: 2, col: 0 }] })
     await api('PUT', `/walls/set-cell-route?propertyId=${prop.id}&wallId=${alarmWall.id}&cellId=${w.cells[1].id}`, { token: adminToken, body: [{ row: 2, col: 1 }] })

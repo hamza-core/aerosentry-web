@@ -29,8 +29,10 @@ export default function WallMapping() {
   const grid = grids.data?.find((g) => g.id === w?.laserGridId)
   const cell = w?.cells.find((c) => c.id === cellId) ?? w?.cells[0]
 
-  // Start the route editor from the cell's saved route.
-  useEffect(() => { if (cell) { setCellId(cell.id); setRoute(cell.route.map((s) => ({ row: s.row, col: s.col }))) } }, [cell?.id, w])
+  // Start the route editor from the cell's saved route. Only when the cell or its SAVED route changes: a background reload
+  // that brings the same data must not wipe the squares being tapped right now.
+  const savedRoute = JSON.stringify(cell?.route.map((s) => ({ row: s.row, col: s.col })) ?? [])
+  useEffect(() => { if (cell) { setCellId(cell.id); setRoute(JSON.parse(savedRoute)) } }, [cell?.id, savedRoute])
 
   if ((wall.loading && !w) || grids.loading || walls.loading) return <PageSkeleton rows={3} />
   if (wall.error) return <ErrorText message={wall.error} />
@@ -56,12 +58,12 @@ export default function WallMapping() {
   }
   async function setCameraSquare(row, col) {
     const done = await run(async () => { await perimeterService.updateWall(property.id, w.id, wallRequest(w, { cameraGridRow: row, cameraGridCol: col })); return true })
-    if (done) { setSavedMessage(`Camera position saved: row ${row}, column ${col}.`); await refresh() }
+    if (done) { await refresh(); setSavedMessage(`Camera position saved: row ${row}, column ${col}.`) }       // "saved" only once the page shows it
   }
   async function saveRoute() {
     setSavedMessage(null)
     const done = await run(async () => { await perimeterService.setCellRoute(property.id, w.id, cell.id, route); return true })
-    if (done) { setSavedMessage(route.length ? `${cell.label}: route saved (${route.length} squares).` : `${cell.label}: route cleared.`); await refresh() }
+    if (done) { await refresh(); setSavedMessage(route.length ? `${cell.label}: route saved (${route.length} squares).` : `${cell.label}: route cleared.`) }
   }
 
   function click(row, col) {
