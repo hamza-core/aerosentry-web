@@ -26,6 +26,10 @@ function Status({ children, busy }) {
   return <div className="status">{busy ? <Spinner big /> : null}<span>{children}</span></div>
 }
 
+// A video that has not moved for this long is started again with a fresh player.
+const STUCK_SECONDS = 10
+const RETRY_MS = 3000
+
 function HlsPlayer({ camera }) {
   const ref = useRef(null)
   const [state, setState] = useState({ live: false, error: null })
@@ -35,14 +39,33 @@ function HlsPlayer({ camera }) {
     let hls = null
     let retry = null
     let stopped = false
+    let lastPosition = 0
+    let stillSeconds = 0
     setState({ live: false, error: null })
 
     const fail = (message) => {
       if (stopped) return
       setState({ live: false, error: message })
       clearTimeout(retry)
-      retry = setTimeout(start, 3000)                 // try again while the screen is open
+      stillSeconds = -RETRY_MS / 1000                 // the new player gets its full time again
+      retry = setTimeout(start, RETRY_MS)             // try again while the screen is open
     }
+
+    // "Live" means the picture MOVES, so it is judged by the video's position, once a second. It also catches a player that
+    // is stuck without reporting any error: seen on the first view of a camera, when the media server had only just begun
+    // preparing the video (the position stayed at 0; a new player then played). A stream that freezes later is caught too.
+    const watchdog = setInterval(() => {
+      if (stopped || document.hidden) return            // a hidden tab may pause video by itself
+      const position = video.currentTime
+      const moved = position > 0 && position !== lastPosition
+      lastPosition = position
+      if (moved) {
+        stillSeconds = 0
+        setState((s) => (s.live && !s.error ? s : { live: true, error: null }))
+      } else if (++stillSeconds >= STUCK_SECONDS) {
+        fail('The video is not moving. Connecting again...')
+      }
+    }, 1000)
 
     async function start() {
       if (stopped) return
@@ -66,13 +89,11 @@ function HlsPlayer({ camera }) {
       }
     }
 
-    const onPlaying = () => !stopped && setState({ live: true, error: null })
-    video.addEventListener('playing', onPlaying)
     start()
     return () => {
       stopped = true
       clearTimeout(retry)
-      video.removeEventListener('playing', onPlaying)
+      clearInterval(watchdog)
       hls?.destroy()
       video.removeAttribute('src')
       video.load()
