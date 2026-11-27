@@ -24,17 +24,19 @@ check(yml().includes(`cam-${cam.id}:`) && yml().includes(`source: "rtsp://${HOST
 
 const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'], defaultViewport: { width: 1280, height: 900 } })
 const page = await browser.newPage(); const problems = []; page.on('pageerror', (e) => problems.push(e.message))
+let rtcCodes = []; page.on('response', (r) => { if (r.url().includes(':8889/') && r.request().method() === 'POST') rtcCodes.push(r.status()) })
 const wait = (fn, ms = 15000, ...a) => page.waitForFunction(fn, { timeout: ms, polling: 250 }, ...a).then(() => true, () => false)
 const text = (n, ms) => wait((s) => document.body.innerText.toLowerCase().includes(s.toLowerCase()), ms, n)
 const click = async (sel, label) => { if (!await wait((s, l) => [...document.querySelectorAll(s)].some((e) => e.textContent.trim().includes(l) && !e.disabled), 12000, sel, label)) throw new Error(`no ${sel} "${label}"`); await page.evaluate((s, l) => [...document.querySelectorAll(s)].find((e) => e.textContent.trim().includes(l) && !e.disabled).click(), sel, label) }
 const nav = async (l) => { await click('nav.nav a', l); await sleep(400) }
+let PLAYER = 'webrtc'
 async function videoPlays(what) {                         // the HLS <video> really plays: has a size and its clock moves
   const t0 = Date.now()
   const ready = await wait(() => { const v = document.querySelector('.video video'); return v && v.videoWidth > 0 && v.currentTime > 0.2 }, 45000)
-  const a = ready ? await page.$eval('.video video', (v) => ({ w: v.videoWidth, h: v.videoHeight, t: v.currentTime })) : null
+  const a = ready ? await page.$eval('.video video', (v) => ({ w: v.videoWidth, h: v.videoHeight, t: v.currentTime, n: v.getVideoPlaybackQuality().totalVideoFrames, player: v.dataset.player })) : null
   const started = (Date.now() - t0) / 1000
-  await sleep(6000); const b = ready ? await page.$eval('.video video', (v) => v.currentTime).catch(() => 0) : 0
-  check(ready && b - a.t > 3, `${what}: ${ready ? `plays ${a.w}x${a.h}, started after ${started.toFixed(1)} s, moved ${(b - a.t).toFixed(1)} s in 6 s of watching` : 'did NOT start within 45 s'}`)
+  await sleep(6000); const n = ready ? await page.$eval('.video video', (v) => v.getVideoPlaybackQuality().totalVideoFrames).catch(() => 0) : 0
+  check(ready && a.player === PLAYER && n - a.n > 30, `${what}: ${ready ? `${a.player} plays ${a.w}x${a.h}, started after ${started.toFixed(1)} s, ${n - a.n} new frames in 6 s` : 'did NOT start within 45 s'}`)
 }
 let worker = null, log = '', wall = null
 try {
@@ -68,6 +70,26 @@ try {
   check(settled.length > 0 && settled.reduce((a, r) => a + r.sent, 0) / settled.length >= 4, `after the start, the worker sends ${(settled.reduce((a, r) => a + r.sent, 0) / (settled.length || 1)).toFixed(1)} pictures a second to the model (target 5)`)
   check(await page.evaluate(() => !!document.querySelector('[data-live-detection=live]')), 'live detection: still live after a minute')
   await nav('Cameras'); await videoPlays('web video WHILE the worker is reading the same camera')
+  // WebRTC blocked (its address unreachable): the page must change to HLS by itself
+  await nav('Overview'); await page.setRequestInterception(true)
+  const blockWebRtc = (r) => { if (r.url().includes(':8889/')) r.abort(); else r.continue() }
+  page.on('request', blockWebRtc)
+  PLAYER = 'hls'; await nav('Cameras'); await videoPlays('with WebRTC blocked, the HLS backup')
+  await nav('Overview'); page.off('request', blockWebRtc); await page.setRequestInterception(false)
+  // a mistyped address (one digit): the screen must name the address it is trying, and never claim to be live
+  const wrongHost = HOST.replace(/^192/, '102') === HOST ? '10.255.255.1' : HOST.replace(/^192/, '102')
+  await api('DELETE', `/walls/delete?propertyId=${P}&wallId=${wall.id}`, { token }).catch(() => {}); wall = null
+  await api('PUT', `/cameras/update?propertyId=${P}&cameraId=${cam.id}`, { token, body: { name: 'Phone SDP', sourceType: 'MobileApp', host: wrongHost, port: Number(PORT), streamPath: SDP, isActive: true } })
+  rtcCodes = []
+  await sleep(2000); await page.reload({ waitUntil: 'domcontentloaded' }); await nav('Cameras')
+  check(await text(`No video from ${wrongHost}:${PORT}${SDP}`, 40000), `wrong address ${wrongHost}: the screen says which address gives no video`)
+  check(await page.evaluate(() => !document.querySelector('.video .live-badge')), 'wrong address: no LIVE badge')
+  await sleep(15000); check(await page.$eval('.video video', (v) => v.dataset.player) === 'webrtc', 'wrong address: it keeps trying the low-delay player (does not drop to HLS)')
+  await page.screenshot({ path: `${OUT}/17-sdp-wrong-address.png` })
+  console.log(`     media server's answers to the WebRTC requests for the wrong address: ${rtcCodes.join(', ') || 'none yet'} | player now: ${await page.$eval('.video video', (v) => v.dataset.player)}`)
+  // the address is corrected: the same open page must come back by itself, on the low-delay player
+  await api('PUT', `/cameras/update?propertyId=${P}&cameraId=${cam.id}`, { token, body: { name: 'Phone SDP', sourceType: 'MobileApp', host: HOST, port: Number(PORT), streamPath: SDP, isActive: true } })
+  await sleep(2000); await page.reload({ waitUntil: 'domcontentloaded' }); await nav('Cameras'); PLAYER = 'webrtc'; await videoPlays('address corrected')
   check(problems.length === 0, `no page errors ${problems.slice(0, 3).join(' | ')}`)
 } catch (e) { check(false, `unexpected: ${e.message}`); await page.screenshot({ path: `${OUT}/16-sdp-failure.png` }) } finally {
   worker?.kill('SIGINT'); await sleep(1000); await browser.close()
