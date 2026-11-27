@@ -11,6 +11,19 @@ export const personService = {
     for (const angle of ['front', 'left', 'right']) form.append(angle, photos[angle], `${angle}.jpg`)
     return network.upload('/people/enroll', form, { propertyId })
   },
+  // One live picture on the capture screen: where is the face, is it good enough, how sharp?
+  checkFrame: (propertyId, blob) => {
+    const form = new FormData()
+    form.append('image', blob, 'frame.jpg')
+    return network.upload('/people/check-frame', form, { propertyId })
+  },
+  // From the pictures the capture screen chose.
+  enrollCaptured: (propertyId, fields, frames) => {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(fields)) if (value) form.append(key, value)
+    frames.forEach((blob, i) => form.append('frames', blob, `frame${String(i + 1).padStart(2, '0')}.jpg`))
+    return network.upload('/people/enroll-captured', form, { propertyId })
+  },
   // From one video of the person facing the camera: the server keeps 30 good frames and averages their faces.
   enrollFrames: (propertyId, fields, video) => {
     const form = new FormData()
