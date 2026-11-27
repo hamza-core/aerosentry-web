@@ -42,7 +42,8 @@ async function api(method, path, { token, body } = {}) {
 const loginToken = async (u) => (await api('POST', '/auth/login', { body: { email: u.email, password: u.password } })).body.accessToken
 
 // ---- browser helpers
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox', '--window-size=1280,900'], defaultViewport: { width: 1280, height: 900 } })
+const FACE_Y4M = process.env.FACE_Y4M      // a pretend webcam for the face video (YUV4MPEG2 file)
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox', '--window-size=1280,900', ...(FACE_Y4M ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${FACE_Y4M}`] : [])], defaultViewport: { width: 1280, height: 900 } })
 const page = await browser.newPage()
 const problems = []
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
@@ -260,19 +261,22 @@ try {
     await go('/settings/response'); await clickText('button', 'Deactivate'); check(await text('Activate', 12000), 'response: Deactivate stops the watching')
   }
 
-  // ================= authorized people: enrol with three photo files
-  if (FACES) {
+  // ================= authorized people: enrol from a video recorded by the page's own camera recorder
+  if (FACE_Y4M) {
     await go('/settings/people/new')
     await fill('Name', 'Alia Test')
-    const inputs = await page.$$('input[type=file]')
-    for (const [i, file] of ['Alia Bhatt_0.jpg', 'Alia Bhatt_13.jpg', 'Alia Bhatt_15.jpg'].entries()) { await inputs[i].uploadFile(`${FACES}/${file}`); await sleep(200) }
-    check(await page.waitForFunction(() => document.querySelectorAll('.badge.ok').length >= 3, { timeout: 30000 }).then(() => true, () => false), 'people: the server checks all three photos ("Good photo")')
+    check(await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Enroll person')).disabled), 'people: cannot enrol before there is a video')
+    await clickText('button', 'Start camera')
+    check(await page.waitForFunction(() => { const v = document.querySelector('[data-testid=recorder-live]'); return v && v.videoWidth > 0 }, { timeout: 15000 }).then(() => true, () => false), 'people: the camera preview plays')
+    await clickText('button', 'Start recording'); check(await text('Recording'), 'people: recording with a countdown')
+    check(await page.waitForSelector('[data-testid=recorder-result]', { timeout: 40000 }).then(() => true, () => false), 'people: after about 20 s the recorded video is shown')
     await shot('12-enroll')
     await clickText('button', 'Enroll person')
-    check(await text('Alia Test', 15000) && await text('Authorized'), 'people: the person is enrolled and listed')
+    check(await text('Alia Test', 60000) && await text('Authorized'), 'people: the person is enrolled from the video and listed')
     await clickText('a', 'Alia Test')
-    check(await page.waitForFunction(() => document.querySelectorAll('img[alt$="photo"]').length === 3, { timeout: 10000 }).then(() => true, () => false), 'people: the three stored photos are shown')
-    await clickText('button', 'Switch off'); check(await text('Access is switched off'), 'people: access can be switched off')
+    check(await page.waitForFunction(() => document.querySelectorAll('img[alt$="photo"]').length === 30, { timeout: 20000 }).then(() => true, () => false), 'people: all 30 saved frames are shown')
+    await shot('12b-person-frames')
+        await clickText('button', 'Switch off'); check(await text('Access is switched off'), 'people: access can be switched off')
     await clickText('button', 'Remove person'); await page.evaluate(() => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Remove').click())
     check(await text('Nobody enrolled yet', 12000), 'people: the person is removed')
   }

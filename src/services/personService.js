@@ -11,6 +11,13 @@ export const personService = {
     for (const angle of ['front', 'left', 'right']) form.append(angle, photos[angle], `${angle}.jpg`)
     return network.upload('/people/enroll', form, { propertyId })
   },
+  // From one video of the person facing the camera: the server keeps 30 good frames and averages their faces.
+  enrollFrames: (propertyId, fields, video) => {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(fields)) if (value) form.append(key, value)
+    form.append('video', video, video.name || (video.type.includes('mp4') ? 'face.mp4' : 'face.webm'))
+    return network.upload('/people/enroll-frames', form, { propertyId })
+  },
   // Is this picture good enough to enrol with (one face, big enough)?
   checkPhoto: (propertyId, blob) => {
     const form = new FormData()

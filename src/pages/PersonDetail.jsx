@@ -59,9 +59,9 @@ export default function PersonDetail() {
       <PageHeader title={p.name} subtitle={`${p.category} · enrolled ${new Date(p.enrolledAtUtc).toLocaleDateString()}`} actions={<Badge tone={statusTone(p.status)} dot>{p.status}</Badge>} />
       <div className="grid main-side">
         <div className="stack">
-          <Card title="Face photos" sub="The three photos the face profile was built from">
-            <div className="photo-grid">
-              {['Front', 'Left', 'Right'].map((a) => photos[a] ? <figure key={a}><img src={photos[a]} alt={`${p.name}, ${a} photo`} /><figcaption>{a}</figcaption></figure> : null)}
+          <Card title="Face photos" sub={`The ${(p.photoAngles ?? []).length} pictures the face profile was built from`}>
+            <div className="photo-grid" style={(p.photoAngles ?? []).length > 3 ? { gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))' } : undefined}>
+              {(p.photoAngles ?? []).map((a) => photos[a] ? <figure key={a}><img src={photos[a]} alt={`${p.name}, ${a} photo`} /><figcaption>{a.replace(/^Frame0?/, 'Frame ')}</figcaption></figure> : null)}
             </div>
           </Card>
           <form onSubmit={save}>
