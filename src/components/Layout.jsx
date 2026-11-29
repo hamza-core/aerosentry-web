@@ -3,10 +3,11 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import Logo from './Logo'
 import Icon from './icons'
 import CommandPalette from './CommandPalette'
-import { Avatar, IconButton, Menu, useToast } from './ui'
+import { Avatar, IconButton, Menu } from './ui'
+import AlertAlarm from './AlertAlarm'
 import { useSession } from '../state/session'
 import { alertService } from '../services/alertService'
-import { ALERT_RAISED, ALERTS_CHANGED, LIVE_STATE, getLiveState } from '../network/alertLive'
+import { ALERTS_CHANGED, LIVE_STATE, getLiveState } from '../network/alertLive'
 import { getAppearance, setAppearance } from '../lib/theme'
 
 const TitleContext = createContext(() => {})
@@ -34,7 +35,6 @@ const LIVE_TEXT = { live: 'Live', connecting: 'Connecting', reconnecting: 'Recon
 export default function Layout() {
   const { user, isAdmin, properties, property, selectProperty, signOut } = useSession()
   const navigate = useNavigate()
-  const toast = useToast()
   const [crumb, setCrumb] = useState({ title: '', trail: [] })
   const [open, setOpen] = useState(0)                         // alerts that still need someone
   const [live, setLive] = useState(getLiveState())
@@ -72,18 +72,6 @@ export default function Layout() {
     setLive(getLiveState())        // the connection may have gone live before this screen began listening (right after sign-in it does)
     return () => window.removeEventListener(LIVE_STATE, onState)
   }, [])
-
-  // A new alert pops up on any screen.
-  useEffect(() => {
-    const onRaised = (e) => {
-      const a = e.detail
-      if (property && a.propertyId !== property.id) return
-      toast({ title: `New incident ${a.incidentCode}`, tone: 'bad', ms: 12000, onClick: () => navigate(`/incidents/${a.id}`),
-        body: `Person detected in ${a.wallName} / ${a.cellLabel ?? 'outside the cells'} (${Math.round(a.probability * 100)}%)` })
-    }
-    window.addEventListener(ALERT_RAISED, onRaised)
-    return () => window.removeEventListener(ALERT_RAISED, onRaised)
-  }, [property?.id, navigate, toast])
 
   // Ctrl / Cmd + K opens the jump menu.
   useEffect(() => {
@@ -197,6 +185,8 @@ export default function Layout() {
           <main className="page" key={property?.id}><Outlet /></main>
         </div>
       </div>
+      {/* key: another property starts a fresh watch, so its old alerts do not ring */}
+      <AlertAlarm key={property?.id} propertyId={property?.id} />
       {palette ? <CommandPalette items={paletteItems} onClose={() => setPalette(false)} /> : null}
     </TitleContext.Provider>
   )

@@ -12,6 +12,7 @@ export default function Perimeter() {
   const { isAdmin, property } = useSession()
   const { walls, grids, loaded, loading, error, reload } = usePropertyData()
   const [addingGrid, setAddingGrid] = useState(false)
+  const [editingGrid, setEditingGrid] = useState(null)
   const navigate = useNavigate()
 
   if (loading && !loaded) return <PageSkeleton rows={3} />
@@ -52,7 +53,7 @@ export default function Perimeter() {
           <Empty icon="grid" title="No laser grids yet" action={isAdmin ? <Button variant="secondary" onClick={() => setAddingGrid(true)}>Add a laser grid</Button> : null}>A laser grid maps a person seen in a wall cell to squares on the ground.</Empty>
         ) : (
           <div className="table-wrap"><table className="table">
-            <thead><tr><th>Grid</th><th className="num">Columns × rows</th><th className="num">Square size</th><th className="num">Used by</th></tr></thead>
+            <thead><tr><th>Grid</th><th className="num">Columns × rows</th><th className="num">Square size</th><th className="num">Used by</th>{isAdmin ? <th><span className="sr-only">Actions</span></th> : null}</tr></thead>
             <tbody>
               {grids.map((g) => (
                 <tr key={g.id}>
@@ -60,6 +61,7 @@ export default function Perimeter() {
                   <td className="num">{g.columns} × {g.rows}</td>
                   <td className="num">{g.squareSizeMeters} m</td>
                   <td className="num">{walls.filter((w) => w.laserGridId === g.id).length} wall(s)</td>
+                  {isAdmin ? <td className="num"><Button variant="secondary" small onClick={() => setEditingGrid(g)} aria-label={`Edit ${g.name}`}>Edit</Button></td> : null}
                 </tr>
               ))}
             </tbody>
@@ -68,6 +70,8 @@ export default function Perimeter() {
       </Card>
       {addingGrid ? <GridDialog propertyId={property.id} suggestedName={`Laser Grid ${grids.length + 1}`}
         onClose={() => setAddingGrid(false)} onCreated={() => { setAddingGrid(false); reload({ quiet: true }) }} /> : null}
+      {editingGrid ? <GridDialog key={editingGrid.id} propertyId={property.id} grid={editingGrid} usedBy={walls.filter((w) => w.laserGridId === editingGrid.id).map((w) => w.name)}
+        onClose={() => setEditingGrid(null)} onCreated={() => { setEditingGrid(null); reload({ quiet: true }) }} /> : null}
     </>
   )
 }

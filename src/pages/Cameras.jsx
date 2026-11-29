@@ -51,6 +51,7 @@ export default function Cameras() {
                       </div>
                       <div className="addr">{c.host}:{c.port}{c.streamPath || ''}</div>
                     </div>
+                    {isAdmin ? <Link to={`/cameras/${c.id}/edit`} className="btn secondary small">Edit</Link> : null}
                     {isAdmin ? <Button small variant="danger-ghost" icon="trash" onClick={() => { setError(null); setRemoving(c) }}>Delete</Button> : null}
                   </div>
                 </div>

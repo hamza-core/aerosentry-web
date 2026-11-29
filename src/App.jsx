@@ -109,6 +109,7 @@ export default function App() {
         </Route>
         <Route element={<AdminOnly />}>
           <Route path="cameras/new" element={<AddCamera />} />
+          <Route path="cameras/:cameraId/edit" element={<AddCamera />} />
           <Route path="perimeter/walls/new" element={<WallCreate />} />
           <Route path="perimeter/walls/:wallId/annotate" element={<WallAnnotate />} />
           <Route path="perimeter/walls/:wallId/cells" element={<WallCells />} />

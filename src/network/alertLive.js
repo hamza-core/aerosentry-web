@@ -9,7 +9,6 @@ import { tokenStore } from './tokenStore'
 import { authService } from '../services/authService'
 
 export const ALERTS_CHANGED = 'aerosentry:alerts-changed'
-export const ALERT_RAISED = 'aerosentry:alert-raised'
 
 let connection = null
 let wanted = false
@@ -35,10 +34,7 @@ export function startAlertLive() {
     .configureLogging(LogLevel.None)
     .build()
 
-  hub.on('AlertRaised', (alert) => {
-    window.dispatchEvent(new CustomEvent(ALERT_RAISED, { detail: alert }))
-    changed()
-  })
+  hub.on('AlertRaised', changed)
   hub.on('AlertUpdated', changed)
   hub.onreconnecting(() => setState('reconnecting'))
   hub.onreconnected(() => { setState('live'); changed() })      // catch up on what we missed

@@ -32,10 +32,36 @@ export function checkPort(text) {
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? null : 'Port must be a number from 1 to 65535.'
 }
 
+// The kinds of authorized people (the server accepts exactly these).
+export const PERSON_CATEGORIES = ['Resident', 'Visitor', 'Guard', 'Other']
+
+// Face capture: what the person is asked to do, one after the other. The head turns are SMALL on purpose: the server
+// checks that every picture shows the same face. We trust the person to follow; the head angle is not measured.
+export const FACE_INSTRUCTIONS = [
+  'Look straight at the camera',
+  'Turn your head a little to the left',
+  'Turn your head a little to the right',
+  'Lift your chin a little',
+  'Lower your chin a little',
+]
+// done = how far the capture is, from 0 to 1
+export const faceInstruction = (done) => FACE_INSTRUCTIONS[Math.min(FACE_INSTRUCTIONS.length - 1, Math.max(0, Math.floor(done * FACE_INSTRUCTIONS.length)))]
+
 // Does a camera use an RTSP path (/h264.sdp)? A phone camera app serves only ONE kind of stream at a time:
 // while the media server holds its H.264/RTSP connection, the picture stream (/video) goes silent. So an RTSP-path
 // camera is watched through the media server (HLS) and a /video camera is watched directly.
 export const usesRtspPath = (camera) => camera.sourceType === 'MobileApp' && (camera.streamPath || '').toLowerCase().endsWith('.sdp')
+
+// What the camera form starts with: empty for a new camera, the saved values (never the password) for an existing one.
+export function cameraForm(camera) {
+  if (!camera) return { source: 'MobileApp', name: '', ip: '', port: '8080', streamPath: '/video', rtspUrl: '', username: '' }
+  return {
+    source: camera.sourceType, name: camera.name, ip: camera.host, port: String(camera.port),
+    streamPath: camera.streamPath || '/video',
+    rtspUrl: camera.sourceType === 'Rtsp' ? `rtsp://${camera.host}:${camera.port}${camera.streamPath || ''}` : '',
+    username: camera.username ?? '',
+  }
+}
 
 // How far the setup of a property has got. Drives the Overview checklist.
 export function computeSetup({ cameras = [], walls = [], grids = [], responseOn = false }) {

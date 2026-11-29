@@ -6,6 +6,14 @@ import { statusTone } from './People'
 import { useSession } from '../state/session'
 import { useAction, useLoad } from '../lib/hooks'
 import { personService } from '../services/personService'
+import { PERSON_CATEGORIES } from '../lib/domain'
+
+// A captured face is stored as many numbered pictures; one of them is enough to recognise who this is. The older
+// three-photo enrolments show all three.
+const shownAngles = (person) => {
+  const all = person.photoAngles ?? []
+  return all.some((a) => a.startsWith('Frame')) ? all.slice(0, 1) : all
+}
 
 export default function PersonDetail() {
   const { personId } = useParams()
@@ -25,7 +33,7 @@ export default function PersonDetail() {
     setForm({ name: p.name, phone: p.phone ?? '', category: p.category, validUntil: p.validUntil ?? '', note: p.note ?? '' })
     let cancelled = false
     const urls = []
-    Promise.all((p.photoAngles ?? []).map(async (angle) => {
+    Promise.all(shownAngles(p).map(async (angle) => {
       try { const { blob } = await personService.photo(property.id, p.id, angle); const url = URL.createObjectURL(blob); urls.push(url); return [angle, url] } catch { return null }
     })).then((entries) => { if (!cancelled) setPhotos(Object.fromEntries(entries.filter(Boolean))) })
     return () => { cancelled = true; urls.forEach(URL.revokeObjectURL) }
@@ -59,9 +67,9 @@ export default function PersonDetail() {
       <PageHeader title={p.name} subtitle={`${p.category} · enrolled ${new Date(p.enrolledAtUtc).toLocaleDateString()}`} actions={<Badge tone={statusTone(p.status)} dot>{p.status}</Badge>} />
       <div className="grid main-side">
         <div className="stack">
-          <Card title="Face photos" sub={`The ${(p.photoAngles ?? []).length} pictures the face profile was built from`}>
-            <div className="photo-grid" style={(p.photoAngles ?? []).length > 3 ? { gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))' } : undefined}>
-              {(p.photoAngles ?? []).map((a) => photos[a] ? <figure key={a}><img src={photos[a]} alt={`${p.name}, ${a} photo`} /><figcaption>{a.replace(/^Frame0?/, 'Frame ')}</figcaption></figure> : null)}
+          <Card title="Face">
+            <div className="photo-grid">
+              {shownAngles(p).map((a) => photos[a] ? <figure key={a}><img src={photos[a]} alt={`${p.name}, face`} />{a.startsWith('Frame') ? null : <figcaption>{a}</figcaption>}</figure> : null)}
             </div>
           </Card>
           <form onSubmit={save}>
@@ -69,7 +77,7 @@ export default function PersonDetail() {
               <div className="stack">
                 <div className="form-grid">
                   <TextField label="Name" value={form.name} onChange={(name) => set({ name })} />
-                  <Field label="Category"><select value={form.category} onChange={(e) => set({ category: e.target.value })}><option>Resident</option><option>Employee</option><option>Visitor</option></select></Field>
+                  <Field label="Category"><select value={form.category} onChange={(e) => set({ category: e.target.value })}>{PERSON_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
                   <TextField label="Phone" value={form.phone} onChange={(phone) => set({ phone })} />
                   <Field label="Valid until (the last day counts)"><input type="date" value={form.validUntil} onChange={(e) => set({ validUntil: e.target.value })} /></Field>
                   <div className="full"><TextField label="Note" value={form.note} onChange={(note) => set({ note })} /></div>

@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useTitle } from '../components/Layout'
-import { Button, Card, ErrorText, Field, Notice, PageHeader, PasswordField, Segmented, TextField } from '../components/ui'
+import { Button, Card, ErrorText, Field, Notice, PageHeader, PageSkeleton, PasswordField, Segmented, TextField } from '../components/ui'
 import { useSession } from '../state/session'
-import { useAction } from '../lib/hooks'
+import { useAction, useLoad } from '../lib/hooks'
 import { cameraService } from '../services/cameraService'
-import { checkIP, checkPort } from '../lib/domain'
+import { cameraForm, checkIP, checkPort } from '../lib/domain'
 
 const APPS = {
   'IP Webcam': { port: '8080', hint: 'Open IP Webcam, tap Start server, and copy the IPv4 address and port shown on the screen.' },
@@ -14,18 +14,35 @@ const APPS = {
   'Other app': { port: '8080', hint: 'Enter the address and stream path of any app that streams video over Wi-Fi.' },
 }
 
+// One form for both: /cameras/new adds a camera, /cameras/:cameraId/edit changes one.
 export default function AddCamera() {
-  useTitle('Add camera', [{ label: 'Cameras', to: '/cameras' }])
+  const { cameraId } = useParams()
+  const { property } = useSession()
+  const existing = useLoad(async () => {
+    if (!cameraId) return null
+    const found = (await cameraService.list(property.id)).find((c) => c.id === cameraId)
+    if (!found) throw new Error('This camera no longer exists.')
+    return found
+  }, [property.id, cameraId])
+  useTitle(cameraId ? 'Edit camera' : 'Add camera', [{ label: 'Cameras', to: '/cameras' }])
+
+  if (cameraId && existing.error) return <ErrorText message={existing.error} />
+  if (cameraId && !existing.data) return <PageSkeleton rows={3} />
+  return <CameraForm key={cameraId ?? 'new'} camera={cameraId ? existing.data : null} />
+}
+
+function CameraForm({ camera }) {
   const { property } = useSession()
   const navigate = useNavigate()
-  const [source, setSource] = useState('MobileApp')
+  const start = cameraForm(camera)
+  const [source, setSource] = useState(start.source)
   const [app, setApp] = useState('IP Webcam')
-  const [name, setName] = useState('')
-  const [ip, setIp] = useState('')
-  const [port, setPort] = useState('8080')
-  const [streamPath, setStreamPath] = useState('/video')
-  const [rtspUrl, setRtspUrl] = useState('')
-  const [username, setUsername] = useState('')
+  const [name, setName] = useState(start.name)
+  const [ip, setIp] = useState(start.ip)
+  const [port, setPort] = useState(start.port)
+  const [streamPath, setStreamPath] = useState(start.streamPath)
+  const [rtspUrl, setRtspUrl] = useState(start.rtspUrl)
+  const [username, setUsername] = useState(start.username)
   const [password, setPassword] = useState('')
   const [problem, setProblem] = useState(null)
   const [tested, setTested] = useState(null)
@@ -54,6 +71,16 @@ export default function AddCamera() {
     return { input: { name: name.trim(), sourceType: 'MobileApp', host: ip.trim(), port: Number(port), streamPath: path, ...login } }
   }
 
+  // The server replaces the whole camera on update, and never sends the password back. So an empty password box must
+  // not silently erase a saved one, and a switched-off camera must stay off.
+  function forServer(input) {
+    if (!camera) return { input }
+    if (camera.hasPassword && input.username && !input.password) {
+      return { problem: 'This camera has a saved password. Type it again to keep it. To remove it, clear the username too.' }
+    }
+    return { input: { ...input, isActive: camera.isActive } }
+  }
+
   async function runTest() {
     setProblem(null); setTested(null)
     const { input, problem: issue } = build()
@@ -65,31 +92,38 @@ export default function AddCamera() {
   async function submit(e) {
     e.preventDefault()
     setProblem(null)
-    const { input, problem: issue } = build()
+    const built = build()
+    if (built.problem) return setProblem(built.problem)
+    const { input, problem: issue } = forServer(built.input)
     if (issue) return setProblem(issue)
-    const created = await save.run(() => cameraService.create(property.id, input))
-    if (created) navigate('/cameras', { replace: true })
+    const saved = await save.run(() => (camera ? cameraService.update(property.id, camera.id, input) : cameraService.create(property.id, input)))
+    if (saved) navigate('/cameras', { replace: true })
   }
 
   function pickApp(value) { setApp(value); setPort(APPS[value].port) }
 
   return (
     <>
-      <PageHeader title="Add camera" subtitle={`A new camera for ${property.name}`} />
+      <PageHeader title={camera ? `Edit ${camera.name}` : 'Add camera'} subtitle={camera ? `A camera of ${property.name}` : `A new camera for ${property.name}`} />
       <form onSubmit={submit} className="grid main-side">
         <Card title="Camera details" footer={<>
-          <Button type="submit" busy={save.busy}>Save camera</Button>
+          <Button type="submit" busy={save.busy}>{camera ? 'Save changes' : 'Save camera'}</Button>
+          {camera ? <Button type="button" variant="secondary" onClick={() => navigate('/cameras')}>Cancel</Button> : null}
           <Button type="button" variant="secondary" busy={test.busy} onClick={runTest}>Test connection</Button>
           <span className="footnote">The test is made by the server, from where it runs.</span>
         </>}>
           <div className="stack">
-            <Segmented block value={source} onChange={(v) => { setSource(v); setTested(null) }}
-              options={[{ value: 'MobileApp', label: 'Phone camera' }, { value: 'Rtsp', label: 'CCTV (RTSP)' }, { value: 'Onvif', label: 'CCTV (ONVIF)' }]} />
+            {camera ? (
+              <Notice title="The kind of camera cannot be changed">If a wall is drawn on this camera and the new address shows a different view, draw the wall and its cells again.</Notice>
+            ) : (
+              <Segmented block value={source} onChange={(v) => { setSource(v); setTested(null) }}
+                options={[{ value: 'MobileApp', label: 'Phone camera' }, { value: 'Rtsp', label: 'CCTV (RTSP)' }, { value: 'Onvif', label: 'CCTV (ONVIF)' }]} />
+            )}
             <TextField label="Camera name" value={name} onChange={setName} placeholder="Gate camera" autoFocus />
 
             {source === 'MobileApp' ? (
               <div className="form-grid">
-                <Field label="App"><select value={app} onChange={(e) => pickApp(e.target.value)}>{Object.keys(APPS).map((a) => <option key={a}>{a}</option>)}</select></Field>
+                {camera ? null : <Field label="App"><select value={app} onChange={(e) => pickApp(e.target.value)}>{Object.keys(APPS).map((a) => <option key={a}>{a}</option>)}</select></Field>}
                 <TextField label="IP address" value={ip} onChange={setIp} placeholder="192.168.1.50" inputMode="decimal" />
                 <TextField label="Port" value={port} onChange={setPort} inputMode="numeric" />
                 <Field label="Stream">
@@ -118,7 +152,7 @@ export default function AddCamera() {
               <TextField label="Username" value={username} onChange={setUsername} autoComplete="off" />
               <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" />
             </div>
-            <p className="footnote">The password is stored on the server only. It is never sent back to the apps.</p>
+            <p className="footnote">The password is stored on the server only. It is never sent back to the apps.{camera?.hasPassword ? ' This camera has one: type it again when you save.' : ''}</p>
             <ErrorText message={problem || test.error || save.error} />
           </div>
         </Card>

@@ -6,6 +6,7 @@ import { Button, Card, ErrorText, Field, Notice, PageHeader, TextField } from '.
 import { useSession } from '../state/session'
 import { useAction } from '../lib/hooks'
 import { personService } from '../services/personService'
+import { PERSON_CATEGORIES } from '../lib/domain'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -27,7 +28,7 @@ export default function EnrollPerson() {
     e.preventDefault()
     if (!name.trim()) return setProblem("Enter the person's name.")
     if (phone.trim() && !/^[0-9+ ()-]+$/.test(phone.trim())) return setProblem('Enter a valid phone number, or leave it empty.')
-    if (!video && !frames) return setProblem('Capture the face frames first, or choose a video file.')
+    if (!video && !frames) return setProblem('Capture the face first, or choose a video file.')
     setProblem(null)
     const details = { name: name.trim(), category, phone: phone.trim(), validUntil, note: note.trim() }
     const created = await run(() => (frames ? personService.enrollCaptured(property.id, details, frames) : personService.enrollFrames(property.id, details, video)))
@@ -47,14 +48,14 @@ export default function EnrollPerson() {
           <div className="stack">
             <TextField label="Name" value={name} onChange={setName} autoFocus />
             <Field label="Category">
-              <select value={category} onChange={(e) => setCategory(e.target.value)}><option>Resident</option><option>Employee</option><option>Visitor</option></select>
+              <select value={category} onChange={(e) => setCategory(e.target.value)}>{PERSON_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
             </Field>
             <TextField label="Phone (optional)" value={phone} onChange={setPhone} />
             <Field label="Valid until (optional, the last day counts)"><input type="date" min={today()} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></Field>
             <Field label="Note (optional)"><input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
           </div>
         </Card>
-        <Notice title={frames ? '30 frames ready' : video ? 'Video ready' : 'No frames yet'}>A frame counts when it shows exactly one face, close enough. Of up to 45 good frames the 30 sharpest are stored with the person, and deleted when the person is removed.</Notice>
+        <Notice title="Privacy">The face pictures are stored with this person and are deleted when the person is removed.</Notice>
         <p className="footnote">This does not check that a live person is in front of the camera: a video of a video would pass. Enrol only people who are present and agree.</p>
       </div>
     </form>

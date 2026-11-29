@@ -123,6 +123,32 @@ try {
   check(await text('Gate camera') && await page.waitForSelector('.video .live-badge', { timeout: 12000 }).then(() => true, () => false), 'cameras: the camera is listed and its live picture plays (LIVE badge)')
   await shot('03-cameras')
 
+  // ---- editing a camera
+  {
+    const token = await loginToken(admin)
+    const property = (await api('GET', '/properties/list', { token })).body[0].id
+    const saved = async () => (await api('GET', `/cameras/list?propertyId=${property}`, { token })).body[0]
+    const before = await saved()
+    const openEdit = async () => { await clickText('a', 'Edit'); await text('Save changes') }
+    const submit = () => clickText('button', 'Save changes')
+    await openEdit()
+    check(await (await control('Camera name')).evaluate((e) => e.value) === before.name && await (await control('Port')).evaluate((e) => e.value) === String(before.port), 'camera edit: the form is filled in with the saved values')
+    await shot('03b-camera-edit')
+    await fill('Camera name', 'Gate renamed'); await fill('Username', 'viewer'); await fill('Password', 'temp-pass-1'); await submit()
+    check(await text('Gate renamed') && (await saved()).hasPassword && (await saved()).id === before.id, 'camera edit: new name and login are saved on the same camera')
+    await openEdit(); await fill('Camera name', 'Gate again'); await submit()
+    check(await text('Type it again to keep it') && (await saved()).name === 'Gate renamed' && (await saved()).hasPassword, 'camera edit: an empty password box does not erase the saved password')
+    await fill('Password', 'temp-pass-1'); await submit()
+    check(await text('Gate again') && (await saved()).hasPassword, 'camera edit: saved once the password is typed again')
+    const body = (c, extra) => ({ name: c.name, sourceType: c.sourceType, host: c.host, port: c.port, streamPath: c.streamPath, username: 'viewer', password: 'temp-pass-1', isActive: c.isActive, ...extra })
+    await api('PUT', `/cameras/update?propertyId=${property}&cameraId=${before.id}`, { token, body: body(await saved(), { isActive: false }) })
+    await go('/cameras'); await openEdit(); await fill('Password', 'temp-pass-1'); await submit(); await text('Add camera')
+    check((await saved()).isActive === false, 'camera edit: a switched-off camera stays off')
+    await api('PUT', `/cameras/update?propertyId=${property}&cameraId=${before.id}`, { token, body: body(await saved(), { isActive: true }) })
+    await go('/cameras'); await openEdit(); await fill('Camera name', before.name); await fill('Username', ''); await submit()
+    check(await text(before.name) && !(await saved()).hasPassword, 'camera edit: clearing the username removes the login; name restored')
+  }
+
   // ================= wall: annotate on the real picture, cells, grid, routes
   await nav('Perimeter'); await clickText('a', 'Create wall')
   await fill('Wall name', 'North wall'); await clickText('button', 'Next: annotate wall')
@@ -192,6 +218,26 @@ try {
   check(await text('This wall is ready'), 'wall detail: the server says the wall is ready')
   await shot('07-wall-detail')
 
+  // ---- laser grids: one in use cannot be deleted or shrunk too far; a spare one is added, edited and deleted
+  const count = async () => { const token = await loginToken(admin); const props = (await api('GET', '/properties/list', { token })).body; return (await api('GET', `/laser-grids/list?propertyId=${props[0].id}`, { token })).body }
+  await go('/perimeter')
+  const used = (await count())[0]
+  await page.click(`[aria-label="Edit ${used.name}"]`)
+  check(await text('A grid in use cannot be deleted'), 'laser grid: a grid in use says why it cannot be deleted')
+  check(!(await page.evaluate(() => [...document.querySelectorAll('.dialog button')].some((b) => b.textContent.includes('Delete grid')))), 'laser grid: no Delete button for a grid in use')
+  await fill('Columns', '1'); await clickText('.dialog button', 'Save changes')
+  check(await text('outside the smaller grid'), "laser grid: the server's reason is shown when the grid would be too small")
+  await clickText('.dialog button', 'Cancel')
+  await clickText('button', 'Add laser grid'); await fill('Name', 'Spare grid'); await clickText('.dialog button', 'Add grid')
+  await page.waitForSelector('[aria-label="Edit Spare grid"]', { timeout: 8000 })
+  await page.click('[aria-label="Edit Spare grid"]'); await fill('Name', 'Spare renamed'); await fill('Columns', '40'); await clickText('.dialog button', 'Save changes')
+  await page.waitForSelector('[aria-label="Edit Spare renamed"]', { timeout: 8000 })
+  const edited = (await count()).find((g) => g.name === 'Spare renamed')
+  check(edited && edited.columns === 40, 'laser grid: edited and stored on the server')
+  await page.click('[aria-label="Edit Spare renamed"]'); await clickText('.dialog button', 'Delete grid'); await clickText('.dialog button', 'Yes, delete grid')
+  await sleep(1200)
+  check((await count()).map((g) => g.name).join() === used.name, 'laser grid: the spare one is deleted')
+
   // ================= guards
   await nav('Settings'); await clickText('.settings-nav a', 'Guards'); await clickText('button', 'Add guard')
   await fill('Full name', guard.name); await fill('Email', guard.email); await fill('Password (at least', guard.password)
@@ -245,7 +291,7 @@ try {
     }
     check(raised, `the real ML service raised an alarm from real camera frames (${sent} frames sent, peak probability ${(peak * 100).toFixed(0)}%, last status ${lastStatus})`)
     check(await text('INC-', 12000), 'incidents: the new incident appears on the open screen with no refresh (SignalR)')
-    check(await page.evaluate(() => !!document.querySelector('.toast')), 'a pop-up announces the new incident')
+    check(await page.waitForSelector('[data-testid=alarm]', { timeout: 8000 }).then(() => true, () => false), 'a pop-up announces the new incident')
     check(await page.waitForFunction(() => /^\(\d+\) AeroSentry/.test(document.title), { timeout: 8000 }).then(() => true, () => false), 'the browser tab title shows the number of open incidents')
     await shot('10-incidents-live')
 
@@ -269,21 +315,29 @@ try {
     await clickText('button', 'Start camera')
     check(await page.waitForFunction(() => { const v = document.querySelector('[data-testid=capture-live]'); return v && v.videoWidth > 0 }, { timeout: 15000 }).then(() => true, () => false), 'people: the camera preview plays')
     await clickText('button', 'Start capturing')
-    const counter = () => page.$eval('[data-testid=capture-counter]', (e) => e.textContent).catch(() => '')
-    check(await page.waitForFunction(() => /Captured: [3-9]\/30|Captured: 1\d\/30/.test(document.querySelector('[data-testid=capture-counter]')?.textContent ?? ''), { timeout: 30000 }).then(() => true, () => false), 'people: the "Captured: n/30" counter goes up on the picture')
-    check(!!(await page.$('[data-testid=face-box]')) && /sharpness \d+/.test(await page.$eval('[data-testid=capture-message]', (e) => e.textContent)), 'people: a box is drawn round the face and the frame\'s sharpness is shown')
+    const instruction = () => page.$eval('[data-testid=capture-instruction]', (e) => e.textContent).catch(() => '')
+    check(await text('Look straight at the camera', 15000), 'people: the first instruction is shown on the picture')
+    const seen = new Set(); const watch = setInterval(async () => { const t = await instruction(); if (t) seen.add(t) }, 250)
+    check(await page.waitForSelector('[data-testid=face-box]', { timeout: 30000 }).then(() => true, () => false), 'people: a box is drawn round the face')
+    const noNumbers = async () => !/captured:|sharp|frame|\b(30|45)\b/i.test(await page.evaluate(() => document.querySelector('main')?.innerText ?? document.body.innerText))
+    check(await noNumbers(), 'people: no frame counter, sharpness or 30/45 anywhere while capturing')
     const shown = await page.$eval('[data-testid=capture-live]', (e) => e.getBoundingClientRect().width)
     check(shown >= 480, `people: the capture picture is large enough to see (${Math.round(shown)} px wide on a 1280 px screen)`)
     await shot('12-capturing')
-    check(await page.waitForFunction(() => /picking sharper ones \d+\/45/.test(document.querySelector('[data-testid=capture-counter]')?.textContent ?? ''), { timeout: 40000 }).then(() => true, () => false), `people: after 30 it goes on picking sharper frames (${await counter()})`)
-    check(await page.waitForFunction(() => document.querySelectorAll('[data-testid=capture-chosen] img').length === 30, { timeout: 40000 }).then(() => true, () => false) && await text('30 sharpest frames chosen from 45'), 'people: the 30 sharpest of 45 are shown')
+    check(await text('Face captured', 90000), 'people: the capture finishes by itself')
+    clearInterval(watch)
+    check(seen.size === 5, `people: all five head instructions were shown (${seen.size}: ${[...seen].join(' | ')})`)
+    check(await noNumbers() && !(await page.$('[data-testid=capture-chosen]')), 'people: afterwards no chosen frames and no numbers are shown')
     check(!(await page.$('[data-testid=capture-live]')), 'people: the camera is closed after capturing')
     await shot('12-enroll')
     await clickText('button', 'Enroll person')
     check(await text('Alia Test', 60000) && await text('Authorized'), 'people: the person is enrolled from the captured frames and listed')
     await clickText('a', 'Alia Test')
-    check(await page.waitForFunction(() => document.querySelectorAll('img[alt$="photo"]').length === 30, { timeout: 20000 }).then(() => true, () => false), 'people: all 30 saved frames are shown')
-    await shot('12b-person-frames')
+    check(await page.waitForFunction(() => document.querySelectorAll('img[alt$=", face"]').length === 1, { timeout: 20000 }).then(() => true, () => false) && await noNumbers(), 'people: the profile shows one face picture and no frame numbers')
+    check(await page.evaluate(() => { const o = [...[...document.querySelectorAll('select')].find((x) => [...x.options].some((y) => y.text === 'Resident')).options].map((x) => x.textContent); return o.join() === 'Resident,Visitor,Guard,Other' }), 'people: the categories are Resident, Visitor, Guard, Other')
+    await page.evaluate(() => { const x = [...document.querySelectorAll('select')].find((y) => [...y.options].some((o) => o.text === 'Resident')); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(x, 'Guard'); x.dispatchEvent(new Event('change', { bubbles: true })) })
+    await clickText('button', 'Save details'); check(await text('Details saved'), 'people: the server accepts the category Guard')
+    await shot('12b-person')
         await clickText('button', 'Switch off'); check(await text('Access is switched off'), 'people: access can be switched off')
     await clickText('button', 'Remove person'); await page.evaluate(() => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Remove').click())
     check(await text('Nobody enrolled yet', 12000), 'people: the person is removed')

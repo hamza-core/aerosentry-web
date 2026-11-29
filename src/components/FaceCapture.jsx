@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, Notice } from './ui'
 import { personService } from '../services/personService'
+import { faceInstruction } from '../lib/domain'
 
-// Live face capture, like the learning script enroll_user.py: the camera is shown with a box round the face, a counter
-// and the same kind of messages. A frame counts when it has exactly ONE face wider than 100 px (the server judges that).
-// One difference, on purpose: up to CANDIDATES good frames are taken and the TARGET SHARPEST are kept.
+// Live face capture, like the learning script enroll_user.py. The screen only tells the person how to move their head.
+// Behind it: a picture counts when it has exactly ONE face wider than 100 px (the server judges that); up to CANDIDATES
+// good pictures are taken and the TARGET SHARPEST are kept. None of those numbers is shown.
 const TARGET = 30
 const CANDIDATES = 45
 const AFTER_GOOD_MS = 400          // the script waits 0.4 s after a kept frame, so the frames differ a little
 const AFTER_BAD_MS = 150
+const ENOUGH_AFTER_MS = 12000      // with TARGET good pictures, stop if no new good one arrives for this long
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const sharpest = (frames) => [...frames].sort((a, b) => b.sharpness - a.sharpness).slice(0, TARGET).sort((a, b) => a.order - b.order)
 
@@ -20,9 +22,8 @@ export default function FaceCapture({ propertyId, video, onFrames, onVideo }) {
   const good = useRef([])
   const fileInput = useRef(null)
   const [phase, setPhase] = useState('idle')  // idle | ready | capturing | done
-  const [count, setCount] = useState(0)
+  const [count, setCount] = useState(0)          // good pictures so far: moves the instructions and the bar
   const [look, setLook] = useState(null)      // the server's judgement of the latest frame: box, message, ok, sharpness
-  const [kept, setKept] = useState([])
   const [problem, setProblem] = useState(null)
 
   const stopCamera = () => {
@@ -30,7 +31,7 @@ export default function FaceCapture({ propertyId, video, onFrames, onVideo }) {
     stream.current?.getTracks().forEach((t) => t.stop())     // the camera light goes off
     stream.current = null
   }
-  const dropFrames = () => { good.current = []; setCount(0); setLook(null); setKept((old) => { old.forEach((f) => URL.revokeObjectURL(f.url)); return [] }) }
+  const dropFrames = () => { good.current = []; setCount(0); setLook(null) }
   useEffect(() => () => stopCamera(), [])
   useEffect(() => { if ((phase === 'ready' || phase === 'capturing') && preview.current && stream.current) preview.current.srcObject = stream.current }, [phase])
 
@@ -46,9 +47,8 @@ export default function FaceCapture({ propertyId, video, onFrames, onVideo }) {
   }
 
   function finish() {
-    const chosen = sharpest(good.current).map((f) => ({ ...f, url: URL.createObjectURL(f.blob) }))
+    const chosen = sharpest(good.current)
     stopCamera()
-    setKept(chosen)
     setPhase('done')
     onFrames(chosen.map((f) => f.blob))
   }
@@ -59,7 +59,9 @@ export default function FaceCapture({ propertyId, video, onFrames, onVideo }) {
     const canvas = document.createElement('canvas')
     let failures = 0
     let order = 0
+    let lastGood = Date.now()
     while (run.current === mine && good.current.length < CANDIDATES) {
+      if (good.current.length >= TARGET && Date.now() - lastGood > ENOUGH_AFTER_MS) break
       const v = preview.current
       if (!v || !v.videoWidth) { await pause(AFTER_BAD_MS); continue }
       canvas.width = 640
@@ -78,7 +80,7 @@ export default function FaceCapture({ propertyId, video, onFrames, onVideo }) {
       }
       if (run.current !== mine) return
       setLook(result)
-      if (result.ok) { good.current.push({ blob, sharpness: result.sharpness, order: order++ }); setCount(good.current.length) }
+      if (result.ok) { lastGood = Date.now(); good.current.push({ blob, sharpness: result.sharpness, order: order++ }); setCount(good.current.length) }
       await pause(result.ok ? AFTER_GOOD_MS : AFTER_BAD_MS)
     }
     if (run.current === mine) finish()
@@ -86,7 +88,6 @@ export default function FaceCapture({ propertyId, video, onFrames, onVideo }) {
 
   const cancel = () => { stopCamera(); dropFrames(); setPhase('idle') }
   const live = phase === 'ready' || phase === 'capturing'
-  const counter = count < TARGET ? `Captured: ${count}/${TARGET}` : `Captured: ${TARGET}/${TARGET} · picking sharper ones ${count}/${CANDIDATES}`
   const colour = look?.ok ? '#22c55e' : '#ef4444'
 
   return (
@@ -101,39 +102,30 @@ export default function FaceCapture({ propertyId, video, onFrames, onVideo }) {
             ) : null}
             {phase === 'capturing' ? (
               <>
-                <div data-testid="capture-counter" style={{ position: 'absolute', left: 10, top: 10, lineHeight: 1.4, padding: '6px 10px', borderRadius: 8, background: 'rgba(0,0,0,.65)', color: '#22c55e', fontWeight: 700 }}>{counter}</div>
-                <div data-testid="capture-message" style={{ position: 'absolute', left: 10, right: 10, bottom: 14, lineHeight: 1.4, textAlign: 'center', padding: '6px 10px', borderRadius: 8, background: 'rgba(0,0,0,.65)', color: look?.ok ? '#22c55e' : '#fbbf24', fontWeight: 600 }}>
-                  {!look ? 'Looking for face...' : look.ok ? `Good frame · sharpness ${Math.round(look.sharpness)}` : look.message}
+                <div data-testid="capture-instruction" style={{ position: 'absolute', left: 10, right: 10, top: 10, lineHeight: 1.4, textAlign: 'center', padding: '8px 12px', borderRadius: 8, background: 'rgba(0,0,0,.65)', color: '#fff', fontWeight: 700, fontSize: '1.1rem' }}>
+                  {faceInstruction(count / CANDIDATES)}
                 </div>
+                {!look || !look.ok ? (
+                  <div data-testid="capture-message" style={{ position: 'absolute', left: 10, right: 10, bottom: 14, lineHeight: 1.4, textAlign: 'center', padding: '6px 10px', borderRadius: 8, background: 'rgba(0,0,0,.65)', color: '#fbbf24', fontWeight: 600 }}>
+                    {!look ? 'Looking for your face...' : look.message}
+                  </div>
+                ) : null}
                 <div style={{ position: 'absolute', left: 0, bottom: 0, height: 6, width: `${(count / CANDIDATES) * 100}%`, background: '#22c55e' }} />
               </>
             ) : null}
           </div>
         ) : null}
-        {phase === 'done' ? (
-          <>
-            <Notice title={`${kept.length} sharpest frames chosen from ${good.current.length}`}>Check them, then press “Enroll person”.</Notice>
-            <div data-testid="capture-chosen" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(86px, 1fr))', gap: 8 }}>
-              {kept.map((f, i) => (
-                <figure key={f.url} style={{ margin: 0 }}>
-                  <img src={f.url} alt={`Chosen frame ${i + 1}`} style={{ width: '100%', borderRadius: 8, display: 'block', transform: 'scaleX(-1)' }} />
-                  <figcaption className="footnote" style={{ textAlign: 'center' }}>sharp {Math.round(f.sharpness)}</figcaption>
-                </figure>
-              ))}
-            </div>
-          </>
-        ) : null}
-        {video ? <Notice title={`Video file chosen: ${video.name || 'video'}`}>The server will take frames from it and keep the 30 sharpest good ones.</Notice> : null}
+        {phase === 'done' ? <Notice tone="ok" title="Face captured">Fill in the details, then press “Enroll person”.</Notice> : null}
+        {video ? <Notice title={`Video file chosen: ${video.name || 'video'}`} /> : null}
         {problem ? <Notice tone="warn" title={problem} /> : null}
         <div className="btn-row">
           {!live ? <Button type="button" icon="camera" onClick={startCamera}>{phase === 'done' ? 'Capture again' : 'Start camera'}</Button> : null}
           {phase === 'ready' ? <Button type="button" icon="face" onClick={capture}>Start capturing</Button> : null}
-          {phase === 'capturing' && count >= TARGET ? <Button type="button" onClick={finish}>Use these frames</Button> : null}
           {live ? <Button type="button" variant="secondary" onClick={cancel}>Cancel</Button> : null}
           {!live ? <Button type="button" variant="secondary" icon="upload" onClick={() => fileInput.current.click()}>Choose a video file…</Button> : null}
           <input ref={fileInput} type="file" accept="video/*" hidden onChange={(e) => { if (e.target.files[0]) { setProblem(null); dropFrames(); setPhase('idle'); onFrames(null); onVideo(e.target.files[0]) } e.target.value = '' }} />
         </div>
-        <p className="footnote">Stand close so your face fills a good part of the picture, in good light, looking at the camera. Move your head slowly and only a little.</p>
+        <p className="footnote">Stand close so your face fills a good part of the picture, in good light. Follow the instructions and move your head slowly.</p>
       </div>
     </Card>
   )
