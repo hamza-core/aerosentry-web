@@ -401,6 +401,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .drone-arm { stroke: var(--accent); stroke-width: 3; }
 .drone-body { fill: var(--accent); }
 .drone-label { font-size: 11px; font-weight: 700; fill: var(--accent); text-anchor: middle; paint-order: stroke; stroke: var(--surface-2); stroke-width: 4px; }
-.drone-path { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 4; opacity: .8; }
+.drone-target { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
+.laser-beam.drone-crossed { stroke: var(--accent); stroke-width: 4; opacity: 1; }
+.laser-cell { fill: transparent; }
+.laser-cell.pickable { cursor: pointer; }
+.laser-cell.pickable:hover { fill: var(--accent-soft); }
 .drone-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 980px) { .drone-grid { grid-template-columns: 1fr; } }

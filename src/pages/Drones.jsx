@@ -12,8 +12,8 @@ import { formatTime } from '../lib/format'
 
 // What a drone is doing, in words, and the badge colour.
 export function droneStatusText(d) {
-  if (d.status === 'Navigating') return { label: `Flying to (${d.targetX},${d.targetY})`, tone: 'warn' }
-  if (d.status === 'Arrived') return { label: `Hovering over (${d.targetX},${d.targetY})`, tone: 'bad' }
+  if (d.status === 'Navigating') return { label: `Flying to cell (${d.targetX},${d.targetY})`, tone: 'warn' }
+  if (d.status === 'Arrived') return { label: `Hovering in cell (${d.targetX},${d.targetY})`, tone: 'bad' }
   if (d.status === 'Returning') return { label: 'Returning home', tone: 'warn' }
   return { label: 'Docked at home', tone: 'ok' }
 }
@@ -47,9 +47,10 @@ export default function Drones() {
       <PageHeader title="Drones" subtitle="Autonomous response to an intruder, without GPS"
         actions={<><Badge tone="grey">Simulated</Badge>{isAdmin && gridList.length ? <Button icon="plus" onClick={() => setAdding(true)}>Add drone</Button> : null}</>} />
       <Notice title="Simulated drone">
-        Until the real drone is connected, the server flies a simulated drone over the laser grid. When the lasers see a person it
-        takes off by itself, flies to that square and follows the person; 20 seconds after the beams are clear it flies home.
-        You can also send it to a square by clicking the grid, or call it back.
+        Until the real drone is connected, the server flies a simulated drone over the laser grid. The beams cut the ground into
+        cells, and the drone knows which cell it is in only by counting the beams it crosses. When the lasers see a person it takes
+        off by itself and flies to the cell next to them, following them when they move; 20 seconds after the beams are clear it
+        flies home. You can also send it to a cell by clicking the grid, or call it back.
       </Notice>
       <ErrorText message={drones.error || grids.error} />
 
@@ -92,12 +93,12 @@ function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
 
   return (
     <div className="drone-grid" style={{ marginBottom: 16 }}>
-      <Card title={drone.name} sub={`Flies over ${drone.laserGridName} · click a crossing to send it there`}
+      <Card title={drone.name} sub={`Flies over ${drone.laserGridName} · click a cell to send it there`}
         actions={<Badge tone={text.tone} dot>{text.label}</Badge>}>
-        {laser.data ? <LaserGridLive state={laser.data} drones={[s]} onPick={sendTo} /> : <PageSkeleton rows={2} />}
+        {laser.data ? <LaserGridLive state={laser.data} drones={[s]} onPickCell={sendTo} /> : <PageSkeleton rows={2} />}
         <div className="btn-row" style={{ marginTop: 12 }}>
           <Button busy={busy} disabled={!person} onClick={() => sendTo(person.x, person.y)}>
-            {person ? `Send to intruder (${person.x},${person.y})` : 'No intruder on the lasers'}
+            {person ? `Send next to intruder (${person.x},${person.y})` : 'No intruder on the lasers'}
           </Button>
           <Button variant="secondary" busy={busy} disabled={atHome} onClick={() => run(() => droneService.recall(propertyId, drone.id))}>Return home</Button>
           {isAdmin ? <Button variant="danger-ghost" icon="trash" onClick={() => setDeleting(true)}>Remove</Button> : null}
@@ -109,8 +110,9 @@ function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
         <Card title="Live status">
           <KV items={[
             ['State', text.label],
-            ['Position', atHome ? 'At home (drone corner)' : `x ${s.x.toFixed(1)}, y ${s.y.toFixed(1)} squares · ${s.xMeters} m, ${s.yMeters} m from home`],
-            ['Target', s.targetX !== null && s.targetX !== undefined ? `(${s.targetX},${s.targetY})` : 'none'],
+            ['Beams crossed', `X ${s.countX} · Y ${s.countY}${s.lastCrossed && !atHome ? ` (last: ${s.lastCrossed})` : ''}`],
+            ['Cell', atHome ? '(0,0), at home' : `(${s.countX},${s.countY}) · ${s.xMeters} m, ${s.yMeters} m from home`],
+            ['Target cell', s.targetX !== null && s.targetX !== undefined ? `(${s.targetX},${s.targetY})` : 'none'],
             ['Drone', drone.isSimulated ? 'Simulated by the server' : 'Real drone'],
           ]} />
         </Card>
