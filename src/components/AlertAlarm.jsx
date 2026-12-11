@@ -6,8 +6,10 @@ import { ALERTS_CHANGED } from '../network/alertLive'
 import { createAlertWatcher, nextRinging } from '../lib/alarmRules'
 import { isBlocked, onSoundChange, startAlarm, stopAlarm, unlock } from '../lib/alarmSound'
 
-// A new intruder alert: a pop-up on top of every screen, and the siren. It stays until it is opened or dismissed (the
-// siren stops by itself after 30 seconds). Works while this page is open; it watches the selected property.
+// New intruder alerts: pop-ups on top of every screen, and the siren. EVERY waiting alert has its own pop-up, and it
+// stays until it is opened or closed (or somebody takes the alert). Opening or closing one silences the siren and keeps
+// the others on screen; a newer alert starts the siren again. The siren also stops by itself after 30 seconds.
+// Works while this page is open; it watches the selected property.
 export default function AlertAlarm({ propertyId }) {
   const navigate = useNavigate()
   const [ringing, setRinging] = useState([])
@@ -15,7 +17,9 @@ export default function AlertAlarm({ propertyId }) {
   const current = useRef([])
 
   const show = useCallback((list) => { current.current = list; setRinging(list) }, [])
-  const dismiss = useCallback(() => { show([]); stopAlarm() }, [show])
+  const dismissAll = useCallback(() => { show([]); stopAlarm() }, [show])
+  // Removes ONE pop-up. The alert itself is not changed: it stays on the Incidents page.
+  const dismiss = (id) => { show(current.current.filter((a) => a.id !== id)); stopAlarm() }
 
   useEffect(() => {
     if (!propertyId) return undefined
@@ -37,8 +41,8 @@ export default function AlertAlarm({ propertyId }) {
     check()
     // Fired when the server pushes a new or changed alert, and after the live connection comes back.
     window.addEventListener(ALERTS_CHANGED, check)
-    return () => { stopped = true; window.removeEventListener(ALERTS_CHANGED, check); dismiss() }   // sign out, other property
-  }, [propertyId, show, dismiss])
+    return () => { stopped = true; window.removeEventListener(ALERTS_CHANGED, check); dismissAll() }   // sign out, other property
+  }, [propertyId, show, dismissAll])
 
   // Any click or key press allows the sound.
   useEffect(() => {
@@ -49,23 +53,32 @@ export default function AlertAlarm({ propertyId }) {
     return () => { off(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock) }
   }, [])
 
-  const first = ringing[0]
-  if (!first) {
+  if (ringing.length === 0) {
     return blocked ? <button type="button" className="alarm-hint" data-testid="alarm-sound-off" onClick={unlock}>Alarm sound is off. Click here to turn it on.</button> : null
   }
-  const open = () => { dismiss(); navigate(`/incidents/${first.id}`) }
+  const open = (id) => { dismiss(id); navigate(`/incidents/${id}`) }
   return (
-    <div className="alarm" role="alertdialog" aria-label="Intruder alert" data-testid="alarm">
-      <button type="button" className="alarm-open" onClick={open}>
-        <Icon name="alert" width="28" height="28" />
-        <span>
-          <strong>Intruder alert</strong>
-          <span>{first.wallName} · cell {first.cellLabel ?? 'outside the cells'} · {Math.round(first.probability * 100)}%</span>
-          <small>{first.incidentCode}{ringing.length > 1 ? ` and ${ringing.length - 1} more` : ''} · Click to open</small>
-          {blocked ? <small className="alarm-blocked">The browser is blocking the sound: click anywhere on this page.</small> : null}
-        </span>
-      </button>
-      <button type="button" className="alarm-close" onClick={dismiss} aria-label="Dismiss and silence"><Icon name="x" width="20" height="20" /></button>
+    <div className="alarm-stack" role="alertdialog" aria-label="Intruder alerts" data-testid="alarm">
+      {ringing.length > 1 ? (
+        <div className="alarm-summary">
+          <strong>{ringing.length} intruder alerts</strong>
+          <button type="button" className="alarm-close-all" onClick={dismissAll}>Close all</button>
+        </div>
+      ) : null}
+      {blocked ? <div className="alarm-summary">The browser is blocking the sound: click anywhere on this page.</div> : null}
+      {ringing.map((alert) => (
+        <div className="alarm" key={alert.id} data-testid="alarm-card">
+          <button type="button" className="alarm-open" onClick={() => open(alert.id)}>
+            <Icon name="alert" width="28" height="28" />
+            <span>
+              <strong>Intruder alert</strong>
+              <span>{alert.wallName} · cell {alert.cellLabel ?? 'outside the cells'} · {Math.round(alert.probability * 100)}%</span>
+              <small>{alert.incidentCode} · {alert.cameraName} · {new Date(alert.createdAtUtc).toLocaleTimeString()} · Click to open</small>
+            </span>
+          </button>
+          <button type="button" className="alarm-close" onClick={() => dismiss(alert.id)} aria-label={`Close the pop-up of ${alert.incidentCode}`}><Icon name="x" width="20" height="20" /></button>
+        </div>
+      ))}
     </div>
   )
 }
