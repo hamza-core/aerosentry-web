@@ -83,7 +83,7 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
 
   const seen = state.lastSeenUtc ? Math.max(0, Math.round((Date.now() - new Date(state.lastSeenUtc).getTime()) / 1000)) : null
   const where = state.points.length
-    ? state.points.map((p) => `(${p.x},${p.y})`).join(' ')
+    ? state.points.map((p) => `cell (${p.x},${p.y})`).join(' ')
     : state.cutX.length ? `column x${state.cutX.join(', x')} (no row yet)`
       : state.cutY.length ? `row y${state.cutY.join(', y')} (no column yet)` : 'Clear'
 
@@ -94,7 +94,7 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
         actions={state.deviceId
           ? <Badge tone={state.online ? 'ok' : 'bad'} dot>{state.online ? 'Lasers online' : 'Lasers offline'}</Badge>
           : <Badge tone="grey">No ESP32 linked</Badge>}>
-        <LaserGridLive state={state} onPick={isAdmin ? simulate : undefined} onPickBeam={isAdmin ? toggleBeam : undefined} drones={myDrones.map((d) => d.status)} />
+        <LaserGridLive state={state} onPickCell={isAdmin ? simulate : undefined} intruderCells onPickBeam={isAdmin ? toggleBeam : undefined} drones={myDrones.map((d) => d.status)} />
         <div className="laser-legend">
           <span><i className="lg-origin" /> Drone home cell (0,0)</span>
           <span><i className="lg-beam" /> Beam fine</span>
@@ -103,7 +103,7 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
         </div>
         {isAdmin ? (
           <div className="btn-row" style={{ marginTop: 12, alignItems: 'center' }}>
-            <span className="footnote" style={{ margin: 0, flex: 1 }}>Test without the lasers: click a crossing to put a person there, or click one beam to cut / restore only that beam.</span>
+            <span className="footnote" style={{ margin: 0, flex: 1 }}>Test without the lasers: click a cell to put a person there (it cuts the two beams on that cell's far edges), or click one beam to cut / restore only that beam.</span>
             <Button variant="secondary" small busy={busy} onClick={clear}>Clear</Button>
           </div>
         ) : null}
@@ -114,7 +114,7 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
         <Card title="Position">
           <div className={`laser-position ${state.points.length ? 'hot' : ''}`}>{where}</div>
           {state.points.map((p) => (
-            <p key={`${p.x},${p.y}`} className="footnote">({p.x},{p.y}) is {p.xMeters} m and {p.yMeters} m from the drone's corner.</p>
+            <p key={`${p.x},${p.y}`} className="footnote">Cell ({p.x},{p.y}): its middle is {p.xMeters} m and {p.yMeters} m from the drone's corner.</p>
           ))}
           <KV items={[
             ['Cut X beams', state.cutX.length ? state.cutX.map((x) => `x${x}`).join(', ') : 'none'],

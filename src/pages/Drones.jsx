@@ -49,7 +49,7 @@ export default function Drones() {
       <Notice title="Simulated drone">
         Until the real drone is connected, the server flies a simulated drone over the laser grid. The beams cut the ground into
         cells, and the drone knows which cell it is in only by counting the beams it crosses. When the lasers see a person it takes
-        off by itself and flies to the cell next to them, following them when they move; 20 seconds after the beams are clear it
+        off by itself and flies to their cell, following them when they move; 20 seconds after the beams are clear it
         flies home. You can also send it to a cell by clicking the grid, or call it back.
       </Notice>
       <ErrorText message={drones.error || grids.error} />
@@ -98,7 +98,7 @@ function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
         {laser.data ? <LaserGridLive state={laser.data} drones={[s]} onPickCell={sendTo} /> : <PageSkeleton rows={2} />}
         <div className="btn-row" style={{ marginTop: 12 }}>
           <Button busy={busy} disabled={!person} onClick={() => sendTo(person.x, person.y)}>
-            {person ? `Send next to intruder (${person.x},${person.y})` : 'No intruder on the lasers'}
+            {person ? `Send to intruder cell (${person.x},${person.y})` : 'No intruder on the lasers'}
           </Button>
           <Button variant="secondary" busy={busy} disabled={atHome} onClick={() => run(() => droneService.recall(propertyId, drone.id))}>Return home</Button>
           {isAdmin ? <Button variant="danger-ghost" icon="trash" onClick={() => setDeleting(true)}>Remove</Button> : null}
