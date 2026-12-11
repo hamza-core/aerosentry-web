@@ -3,12 +3,13 @@
 // Cut beams are red, and a red dot marks where a cut X beam crosses a cut Y beam (where someone stands).
 // The numbers are DRONE coordinates: (0,0) is the corner the drone starts from (state.originCorner).
 //
-// state: the LaserState from the backend. onPick(x, y): optional, called when an admin clicks a crossing (to simulate).
+// state: the LaserState from the backend. onPick(x, y): optional, called when a crossing is clicked.
+// drones: optional DroneStatus list (from the backend): each is drawn where it is, with a dashed line to its target.
 
 const SQUARE = 72       // pixels per square
 const PAD = 44          // room for the lasers, receivers and numbers
 
-export default function LaserGridLive({ state, onPick }) {
+export default function LaserGridLive({ state, onPick, drones = [] }) {
   const cols = state.columns
   const rows = state.rows
   const flipX = state.originCorner === 'TopRight' || state.originCorner === 'BottomRight'
@@ -85,6 +86,28 @@ export default function LaserGridLive({ state, onPick }) {
           </g>
         )
       }))}
+
+      {/* drones: drawn where they are (x, y in squares; home = -0.5, -0.5 = the drone corner) */}
+      {drones.filter((d) => d.laserGridId === state.gridId).map((d) => {
+        const px = PAD + ((flipX ? cols - 1 - d.x : d.x) + 0.5) * SQUARE
+        const py = PAD + ((flipY ? rows - 1 - d.y : d.y) + 0.5) * SQUARE
+        const flying = d.status !== 'Idle'
+        return (
+          <g key={d.droneId}>
+            {d.targetX !== null && d.targetX !== undefined && d.status === 'Navigating' ? (
+              <line x1={px} y1={py} x2={cx(flipX ? cols - 1 - d.targetX : d.targetX)} y2={cy(flipY ? rows - 1 - d.targetY : d.targetY)} className="drone-path" />
+            ) : null}
+            <g className={`drone-mark ${flying ? 'flying' : ''}`} style={{ transform: `translate(${px}px, ${py}px)` }}>
+              <title>{`${d.name}: ${d.status}`}</title>
+              {[[-9, -9], [9, -9], [-9, 9], [9, 9]].map(([rx, ry]) => <circle key={`${rx}${ry}`} cx={rx} cy={ry} r="6" className="drone-rotor" />)}
+              <line x1="-9" y1="-9" x2="9" y2="9" className="drone-arm" />
+              <line x1="9" y1="-9" x2="-9" y2="9" className="drone-arm" />
+              <circle r="5" className="drone-body" />
+              <text y="28" className="drone-label">{d.name}</text>
+            </g>
+          </g>
+        )
+      })}
 
       {/* the drone's starting corner = (0,0) */}
       <g className="laser-origin">

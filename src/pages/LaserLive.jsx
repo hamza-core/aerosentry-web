@@ -8,6 +8,7 @@ import { useLoad, useAction } from '../lib/hooks'
 import { perimeterService } from '../services/perimeterService'
 import { LASER_STATE } from '../network/alertLive'
 import { formatTime } from '../lib/format'
+import { droneStatusText, useLiveDrones } from './Drones'
 
 const CORNER_TEXT = { TopLeft: 'top-left', TopRight: 'top-right', BottomLeft: 'bottom-left', BottomRight: 'bottom-right' }
 
@@ -49,6 +50,8 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
   const cuts = useLoad(() => perimeterService.laserCuts(propertyId, gridId), [gridId])
   const { run, busy, error } = useAction()
   const [, tick] = useState(0)
+  const drones = useLiveDrones(propertyId)
+  const myDrones = drones.list.filter((d) => d.laserGridId === gridId)
 
   // The server pushes every change. Also reload the log when a new cut arrives.
   useEffect(() => {
@@ -84,7 +87,7 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
         actions={state.deviceId
           ? <Badge tone={state.online ? 'ok' : 'bad'} dot>{state.online ? 'Lasers online' : 'Lasers offline'}</Badge>
           : <Badge tone="grey">No ESP32 linked</Badge>}>
-        <LaserGridLive state={state} onPick={isAdmin ? simulate : undefined} />
+        <LaserGridLive state={state} onPick={isAdmin ? simulate : undefined} drones={myDrones.map((d) => d.status)} />
         <div className="laser-legend">
           <span><i className="lg-origin" /> Drone start (0,0)</span>
           <span><i className="lg-beam" /> Beam fine</span>
@@ -111,6 +114,7 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
             ['Cut Y beams', state.cutY.length ? state.cutY.map((y) => `y${y}`).join(', ') : 'none'],
             ['ESP32', state.deviceId ? `${state.deviceId} · ${seen === null ? 'never seen' : `last seen ${seen} s ago`}` : 'not linked'],
             ['Source', state.simulated ? 'Simulated' : 'Lasers'],
+            ...myDrones.map((d) => [d.name, droneStatusText(d.status).label]),
           ]} />
         </Card>
 

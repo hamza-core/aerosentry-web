@@ -1,29 +1,172 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useTitle } from '../components/Layout'
-import { Card, Empty, Notice, PageHeader, Badge } from '../components/ui'
+import LaserGridLive from '../components/LaserGridLive'
+import { Badge, Button, Card, Confirm, Dialog, Empty, ErrorText, Field, KV, Notice, PageHeader, PageSkeleton, TextField } from '../components/ui'
+import { useSession } from '../state/session'
+import { useAction, useLoad } from '../lib/hooks'
+import { droneService } from '../services/droneService'
+import { perimeterService } from '../services/perimeterService'
+import { DRONE_STATUS, LASER_STATE } from '../network/alertLive'
+import { formatTime } from '../lib/format'
 
-// The drone feature does not exist on the server yet: every drones/... function answers 501.
-const PLANNED = [
-  ['Register a drone', 'Give it a name and its home square on the laser grid.'],
-  ['Send the drone to an alert', 'It flies to the laser squares linked to the cell where the person is.'],
-  ['Live status', 'Navigating, arrived or manual override, with its position on the grid.'],
-  ['Manual control', 'Take over with a joystick, then hand the mission back.'],
-  ['Flight logs', 'A record of every flight.'],
-]
+// What a drone is doing, in words, and the badge colour.
+export function droneStatusText(d) {
+  if (d.status === 'Navigating') return { label: `Flying to (${d.targetX},${d.targetY})`, tone: 'warn' }
+  if (d.status === 'Arrived') return { label: `Hovering over (${d.targetX},${d.targetY})`, tone: 'bad' }
+  if (d.status === 'Returning') return { label: 'Returning home', tone: 'warn' }
+  return { label: 'Docked at home', tone: 'ok' }
+}
 
+// Keeps a list of drones up to date with the server's "DroneStatusChanged" pushes.
+export function useLiveDrones(propertyId) {
+  const drones = useLoad(() => droneService.list(propertyId), [propertyId])
+  const [live, setLive] = useState({})
+  useEffect(() => {
+    const onStatus = (e) => setLive((all) => ({ ...all, [e.detail.droneId]: e.detail }))
+    window.addEventListener(DRONE_STATUS, onStatus)
+    return () => window.removeEventListener(DRONE_STATUS, onStatus)
+  }, [])
+  const list = (drones.data || []).map((d) => ({ ...d, status: live[d.id] || d.status }))
+  return { ...drones, list }
+}
+
+// Drones (Feature 8). For now the backend flies a SIMULATED drone over the laser grid: it takes off by itself when the
+// lasers see a person, flies to that square, follows the person, and flies home when the beams are clear.
 export default function Drones() {
   useTitle('Drones')
+  const { isAdmin, property } = useSession()
+  const drones = useLiveDrones(property.id)
+  const grids = useLoad(() => perimeterService.listGrids(property.id), [property.id])
+  const [adding, setAdding] = useState(false)
+
+  if ((drones.loading && !drones.data) || (grids.loading && !grids.data)) return <PageSkeleton rows={3} />
+  const gridList = grids.data || []
   return (
     <>
-      <PageHeader title="Drones" subtitle="Autonomous response to an intruder, without GPS" actions={<Badge tone="grey">Not available yet</Badge>} />
-      <Notice title="The drone is not connected yet">
-        The server has no drone control yet. When a person is detected, the alert is created and sent to the guards, but no drone is dispatched. This screen will show the drone once it is connected.
+      <PageHeader title="Drones" subtitle="Autonomous response to an intruder, without GPS"
+        actions={<><Badge tone="grey">Simulated</Badge>{isAdmin && gridList.length ? <Button icon="plus" onClick={() => setAdding(true)}>Add drone</Button> : null}</>} />
+      <Notice title="Simulated drone">
+        Until the real drone is connected, the server flies a simulated drone over the laser grid. When the lasers see a person it
+        takes off by itself, flies to that square and follows the person; 20 seconds after the beams are clear it flies home.
+        You can also send it to a square by clicking the grid, or call it back.
       </Notice>
-      <Card title="Planned" flush>
-        <div className="rows">
-          {PLANNED.map(([t, s]) => <div key={t}><div className="grow"><div className="title">{t}</div><div className="sub">{s}</div></div><Badge tone="grey">Planned</Badge></div>)}
-        </div>
-      </Card>
-      <Card><Empty icon="drone" title="No drone registered">This will list your drones with their live status.</Empty></Card>
+      <ErrorText message={drones.error || grids.error} />
+
+      {gridList.length === 0 ? (
+        <Card><Empty icon="grid" title="Add a laser grid first" action={isAdmin ? <Link to="/perimeter" className="btn">Go to Perimeter</Link> : null}>
+          A drone flies over a laser grid: it waits at the grid's drone corner and flies to the square where the lasers see a person.
+        </Empty></Card>
+      ) : drones.list.length === 0 ? (
+        <Card><Empty icon="drone" title="No drone yet" action={isAdmin ? <Button onClick={() => setAdding(true)}>Add a drone</Button> : null}>
+          Add a drone and choose the laser grid it flies over.
+        </Empty></Card>
+      ) : drones.list.map((d) => <DronePanel key={d.id} drone={d} propertyId={property.id} isAdmin={isAdmin} onRemoved={() => drones.reload({ quiet: true })} />)}
+
+      {adding ? <AddDroneDialog propertyId={property.id} grids={gridList} suggestedName={`Drone ${drones.list.length + 1}`}
+        onClose={() => setAdding(false)} onCreated={() => { setAdding(false); drones.reload({ quiet: true }) }} /> : null}
     </>
+  )
+}
+
+function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
+  const s = drone.status
+  const laser = useLoad(() => perimeterService.laserLive(propertyId, drone.laserGridId), [drone.laserGridId])
+  const flights = useLoad(() => droneService.flights(propertyId, drone.id, 10), [drone.id])
+  const { run, busy, error } = useAction()
+  const [deleting, setDeleting] = useState(false)
+
+  // the grid's beams live, and the flight list when a flight starts or ends
+  useEffect(() => {
+    const onLaser = (e) => { if (e.detail.gridId === drone.laserGridId) laser.setData(e.detail) }
+    window.addEventListener(LASER_STATE, onLaser)
+    return () => window.removeEventListener(LASER_STATE, onLaser)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drone.laserGridId])
+  useEffect(() => { flights.reload({ quiet: true }) }, [s.flightId, s.status === 'Arrived']) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const text = droneStatusText(s)
+  const person = laser.data?.points?.[0]
+  const sendTo = (x, y) => run(() => droneService.dispatch(propertyId, drone.id, x, y))
+  const atHome = s.status === 'Idle'
+
+  return (
+    <div className="drone-grid" style={{ marginBottom: 16 }}>
+      <Card title={drone.name} sub={`Flies over ${drone.laserGridName} · click a crossing to send it there`}
+        actions={<Badge tone={text.tone} dot>{text.label}</Badge>}>
+        {laser.data ? <LaserGridLive state={laser.data} drones={[s]} onPick={sendTo} /> : <PageSkeleton rows={2} />}
+        <div className="btn-row" style={{ marginTop: 12 }}>
+          <Button busy={busy} disabled={!person} onClick={() => sendTo(person.x, person.y)}>
+            {person ? `Send to intruder (${person.x},${person.y})` : 'No intruder on the lasers'}
+          </Button>
+          <Button variant="secondary" busy={busy} disabled={atHome} onClick={() => run(() => droneService.recall(propertyId, drone.id))}>Return home</Button>
+          {isAdmin ? <Button variant="danger-ghost" icon="trash" onClick={() => setDeleting(true)}>Remove</Button> : null}
+        </div>
+        <ErrorText message={error} />
+      </Card>
+
+      <div className="stack">
+        <Card title="Live status">
+          <KV items={[
+            ['State', text.label],
+            ['Position', atHome ? 'At home (drone corner)' : `x ${s.x.toFixed(1)}, y ${s.y.toFixed(1)} squares · ${s.xMeters} m, ${s.yMeters} m from home`],
+            ['Target', s.targetX !== null && s.targetX !== undefined ? `(${s.targetX},${s.targetY})` : 'none'],
+            ['Drone', drone.isSimulated ? 'Simulated by the server' : 'Real drone'],
+          ]} />
+        </Card>
+        <Card title="Flight log" flush>
+          {flights.data?.length ? (
+            <div className="table-wrap"><table className="table">
+              <thead><tr><th>Started</th><th>Why</th><th>Target</th><th>Result</th></tr></thead>
+              <tbody>
+                {flights.data.map((f) => (
+                  <tr key={f.id}>
+                    <td>{formatTime(f.startedAtUtc)}</td>
+                    <td>{f.trigger === 'Laser' ? 'Lasers saw a person' : 'Sent by hand'}</td>
+                    <td className="cell-main">({f.targetX},{f.targetY}){f.followedMoves ? ` +${f.followedMoves} moves` : ''}</td>
+                    <td>{f.result ? <Badge tone={f.result === 'Completed' ? 'ok' : 'grey'}>{f.result}</Badge> : <Badge tone="warn">Flying</Badge>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          ) : <Empty icon="drone" title="No flights yet">Every flight is listed here.</Empty>}
+        </Card>
+      </div>
+
+      {deleting ? <Confirm title={`Remove ${drone.name}?`} message="The drone and its flight log are removed from this property." danger confirmLabel="Remove"
+        busy={busy} onCancel={() => setDeleting(false)}
+        onConfirm={async () => { const ok = await run(async () => { await droneService.remove(propertyId, drone.id); return true }); if (ok) onRemoved() }} /> : null}
+    </div>
+  )
+}
+
+function AddDroneDialog({ propertyId, grids, suggestedName, onClose, onCreated }) {
+  const [name, setName] = useState(suggestedName)
+  const [gridId, setGridId] = useState((grids.find((g) => g.deviceId) || grids[0]).id)
+  const { run, busy, error } = useAction()
+
+  async function submit(e) {
+    e.preventDefault()
+    const drone = await run(() => droneService.create(propertyId, { name: name.trim(), laserGridId: gridId }))
+    if (drone) onCreated(drone)
+  }
+
+  return (
+    <Dialog title="Add drone" onClose={onClose}>
+      <form onSubmit={submit} className="stack">
+        <TextField label="Name" value={name} onChange={setName} autoFocus />
+        <Field label="Laser grid it flies over">
+          <select value={gridId} onChange={(e) => setGridId(e.target.value)}>
+            {grids.map((g) => <option key={g.id} value={g.id}>{g.name} ({g.columns} × {g.rows})</option>)}
+          </select>
+        </Field>
+        <p className="footnote">The drone waits at the grid's drone corner (0,0). It is simulated by the server until the real drone is connected.</p>
+        <ErrorText message={error} />
+        <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" busy={busy}>Add drone</Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }
