@@ -123,6 +123,10 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
             ['Source', state.simulated ? 'Simulated' : 'Lasers'],
             ...myDrones.map((d) => [d.name, droneStatusText(d.status).label]),
           ]} />
+          {drones.data && myDrones.length === 0 ? (
+            <p className="footnote">No drone flies over this grid, so nothing is sent when someone is found.{' '}
+              {isAdmin ? <Link to="/drones">Add a drone on the Drones page</Link> : 'Ask your administrator to add one.'}</p>
+          ) : null}
         </Card>
 
         <Card title="Recent cuts" flush>
