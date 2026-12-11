@@ -8,12 +8,13 @@
 // state: the LaserState from the backend.
 // onPick(x, y): optional, called when a beam crossing is clicked (laser page: simulate a person there).
 // onPickCell(x, y): optional, called when a cell is clicked (drones page: send the drone there).
+// onPickBeam(axis, n): optional, called when ONE beam is clicked ('X' or 'Y', its number): cut / restore just that beam.
 // drones: optional DroneStatus list from the backend.
 
 const CELL = 64         // pixels per cell
 const PAD = 44          // room for the lasers, receivers and numbers
 
-export default function LaserGridLive({ state, onPick, onPickCell, drones = [] }) {
+export default function LaserGridLive({ state, onPick, onPickCell, onPickBeam, drones = [] }) {
   const cols = state.columns          // X beams; there are cols + 1 cells across
   const rows = state.rows
   const flipX = state.originCorner === 'TopRight' || state.originCorner === 'BottomRight'
@@ -40,15 +41,18 @@ export default function LaserGridLive({ state, onPick, onPickCell, drones = [] }
   // the beam a flying drone crossed last ("X1" / "Y0", drone numbers): drawn blue
   const crossed = new Set(drones.filter((d) => d.laserGridId === state.gridId && (d.status === 'Navigating' || d.status === 'Returning') && d.lastCrossed).map((d) => d.lastCrossed))
 
-  // the drone's corner, in drawing pixels
-  const originX = flipX ? PAD + groundW : PAD
-  const originY = flipY ? PAD + groundH : PAD
+  // the drone's home: cell (0,0), the cell in the drone's corner (drawing position of its top-left corner)
+  const homeX = PAD + cellX(0) * CELL
+  const homeY = PAD + cellY(0) * CELL
+  const beamClick = (axis, n) => (onPickBeam ? () => onPickBeam(axis, n) : undefined)
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="laser-svg" role="img"
       aria-label={state.points.length ? `Someone at ${state.points.map((p) => `(${p.x},${p.y})`).join(', ')}` : 'All beams clear'}>
-      {/* the ground */}
+      {/* the ground, and the drone's home cell (0,0) */}
       <rect x={PAD} y={PAD} width={groundW} height={groundH} rx="6" className="laser-ground" />
+      <rect x={homeX + 3} y={homeY + 3} width={CELL - 6} height={CELL - 6} rx="6" className="drone-home" />
+      <text x={homeX + CELL / 2} y={homeY + 13} className="drone-home-label">HOME 0,0</text>
 
       {/* cells: clickable on the drones page */}
       {onPickCell ? [...Array(cols + 1).keys()].map((c) => [...Array(rows + 1).keys()].map((r) => (
@@ -63,6 +67,7 @@ export default function LaserGridLive({ state, onPick, onPickCell, drones = [] }
         return (
           <g key={`bx${i}`}>
             <line x1={bx(i)} y1={PAD - 10} x2={bx(i)} y2={PAD + groundH + 10} className={cls} />
+            {onPickBeam ? <line x1={bx(i)} y1={PAD - 30} x2={bx(i)} y2={PAD + groundH + 22} className="laser-beam-hit" onClick={beamClick('X', n)}><title>{`Cut / restore beam x${n}`}</title></line> : null}
             <rect x={bx(i) - 6} y={PAD - 22} width="12" height="12" rx="2" className="laser-emitter" />
             <circle cx={bx(i)} cy={PAD + groundH + 16} r="6" className={cutX.has(n) ? 'laser-receiver cut' : 'laser-receiver'} />
             <text x={bx(i)} y={PAD - 28} className="laser-label">x{n}</text>
@@ -77,6 +82,7 @@ export default function LaserGridLive({ state, onPick, onPickCell, drones = [] }
         return (
           <g key={`by${j}`}>
             <line x1={PAD - 10} y1={by(j)} x2={PAD + groundW + 10} y2={by(j)} className={cls} />
+            {onPickBeam ? <line x1={PAD - 40} y1={by(j)} x2={PAD + groundW + 22} y2={by(j)} className="laser-beam-hit" onClick={beamClick('Y', n)}><title>{`Cut / restore beam y${n}`}</title></line> : null}
             <rect x={PAD - 22} y={by(j) - 6} width="12" height="12" rx="2" className="laser-emitter" />
             <circle cx={PAD + groundW + 16} cy={by(j)} r="6" className={cutY.has(n) ? 'laser-receiver cut' : 'laser-receiver'} />
             <text x={PAD - 30} y={by(j) + 4} className="laser-label" textAnchor="end">y{n}</text>
@@ -126,11 +132,6 @@ export default function LaserGridLive({ state, onPick, onPickCell, drones = [] }
         )
       })}
 
-      {/* the drone's starting corner = (0,0) */}
-      <g className="laser-origin">
-        <circle cx={originX} cy={originY} r="9" />
-        <text x={originX + (flipX ? 12 : -12)} y={originY + (flipY ? 24 : -14)} textAnchor={flipX ? 'start' : 'end'}>0,0</text>
-      </g>
     </svg>
   )
 }

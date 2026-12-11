@@ -72,6 +72,13 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
   if (!state) return live.error ? <ErrorText message={live.error} /> : <PageSkeleton rows={2} />
 
   const simulate = (x, y) => run(async () => { live.setData(await perimeterService.simulateLaser(propertyId, gridId, [x], [y])) })
+  // cut or restore ONE beam, keeping the others as they are
+  const toggleBeam = (axis, n) => run(async () => {
+    const flip = (list) => (list.includes(n) ? list.filter((v) => v !== n) : [...list, n])
+    const cutX = axis === 'X' ? flip(state.cutX) : state.cutX
+    const cutY = axis === 'Y' ? flip(state.cutY) : state.cutY
+    live.setData(await perimeterService.simulateLaser(propertyId, gridId, cutX, cutY))
+  })
   const clear = () => run(async () => { live.setData(await perimeterService.simulateLaser(propertyId, gridId, [], [])) })
 
   const seen = state.lastSeenUtc ? Math.max(0, Math.round((Date.now() - new Date(state.lastSeenUtc).getTime()) / 1000)) : null
@@ -87,16 +94,16 @@ function GridPanel({ propertyId, gridId, isAdmin }) {
         actions={state.deviceId
           ? <Badge tone={state.online ? 'ok' : 'bad'} dot>{state.online ? 'Lasers online' : 'Lasers offline'}</Badge>
           : <Badge tone="grey">No ESP32 linked</Badge>}>
-        <LaserGridLive state={state} onPick={isAdmin ? simulate : undefined} drones={myDrones.map((d) => d.status)} />
+        <LaserGridLive state={state} onPick={isAdmin ? simulate : undefined} onPickBeam={isAdmin ? toggleBeam : undefined} drones={myDrones.map((d) => d.status)} />
         <div className="laser-legend">
-          <span><i className="lg-origin" /> Drone start (0,0)</span>
+          <span><i className="lg-origin" /> Drone home cell (0,0)</span>
           <span><i className="lg-beam" /> Beam fine</span>
           <span><i className="lg-cut" /> Beam cut</span>
           <span><i className="lg-person" /> Someone here</span>
         </div>
         {isAdmin ? (
           <div className="btn-row" style={{ marginTop: 12, alignItems: 'center' }}>
-            <span className="footnote" style={{ margin: 0, flex: 1 }}>Test without the lasers: click a crossing to pretend someone stands there.</span>
+            <span className="footnote" style={{ margin: 0, flex: 1 }}>Test without the lasers: click a crossing to put a person there, or click one beam to cut / restore only that beam.</span>
             <Button variant="secondary" small busy={busy} onClick={clear}>Clear</Button>
           </div>
         ) : null}
