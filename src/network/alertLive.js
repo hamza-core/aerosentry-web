@@ -9,6 +9,8 @@ import { tokenStore } from './tokenStore'
 import { authService } from '../services/authService'
 
 export const ALERTS_CHANGED = 'aerosentry:alerts-changed'
+// The laser grid changed (a beam cut or fine again, the ESP32 online/offline). event.detail = the new state.
+export const LASER_STATE = 'aerosentry:laser-state'
 
 let connection = null
 let wanted = false
@@ -36,6 +38,7 @@ export function startAlertLive() {
 
   hub.on('AlertRaised', changed)
   hub.on('AlertUpdated', changed)
+  hub.on('LaserState', (state) => window.dispatchEvent(new CustomEvent(LASER_STATE, { detail: state })))
   hub.onreconnecting(() => setState('reconnecting'))
   hub.onreconnected(() => { setState('live'); changed() })      // catch up on what we missed
   hub.onclose(() => {

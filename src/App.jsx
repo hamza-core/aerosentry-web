@@ -13,6 +13,7 @@ import IncidentDetail from './pages/IncidentDetail'
 import Cameras from './pages/Cameras'
 import AddCamera from './pages/AddCamera'
 import Perimeter from './pages/Perimeter'
+import LaserLive from './pages/LaserLive'
 import WallCreate from './pages/WallCreate'
 import WallDetail from './pages/WallDetail'
 import WallAnnotate from './pages/WallAnnotate'
@@ -92,6 +93,7 @@ export default function App() {
         <Route path="incidents/:id" element={<IncidentDetail />} />
         <Route path="cameras" element={<Cameras />} />
         <Route path="perimeter" element={<Perimeter />} />
+        <Route path="laser" element={<LaserLive />} />
         <Route path="perimeter/walls/:wallId" element={<WallDetail />} />
         <Route path="drones" element={<Drones />} />
         <Route path="settings" element={<SettingsLayout />}>

@@ -360,3 +360,36 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .alarm-hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 95; padding: 8px 14px; border-radius: 999px; border: 1px solid #f59e0b; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; box-shadow: var(--shadow-lg); }
 @keyframes alarm-pulse { from { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); } to { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); } }
 @media (prefers-reduced-motion: reduce) { .alarm { animation: none; } }
+
+/* ---------- live laser grid ---------- */
+.laser-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 980px) { .laser-layout { grid-template-columns: 1fr; } }
+.laser-svg { width: 100%; max-width: 560px; display: block; margin: 0 auto; font-family: var(--font); }
+.laser-ground { fill: var(--surface-2); stroke: var(--border-strong); }
+.laser-square { stroke: var(--border); stroke-dasharray: 3 4; }
+.laser-beam { stroke: var(--success); stroke-width: 2; opacity: .55; }
+.laser-beam.cut { stroke: var(--danger); stroke-width: 4; opacity: 1; stroke-dasharray: 8 5; }
+.laser-emitter { fill: var(--text-2); }
+.laser-receiver { fill: var(--surface); stroke: var(--success); stroke-width: 2; }
+.laser-receiver.cut { fill: var(--danger); stroke: var(--danger); }
+.laser-label { font-size: 12px; font-weight: 600; fill: var(--muted); text-anchor: middle; }
+.laser-dot { fill: var(--muted); }
+.laser-hitarea { fill: transparent; }
+.laser-cross.pickable { cursor: pointer; }
+.laser-cross.pickable:hover .laser-hitarea { fill: var(--accent-soft); }
+.laser-person { fill: var(--danger); stroke: var(--surface); stroke-width: 3; }
+.laser-person-pulse { fill: var(--danger); opacity: .25; transform-box: fill-box; transform-origin: center; animation: laser-pulse 1.2s ease-out infinite; }
+@keyframes laser-pulse { from { transform: scale(.6); opacity: .45; } to { transform: scale(1.6); opacity: 0; } }
+.laser-point-label { font-size: 13px; font-weight: 700; fill: var(--danger); text-anchor: middle; }
+.laser-origin circle { fill: var(--accent); }
+.laser-origin text { font-size: 12px; font-weight: 700; fill: var(--accent); }
+.laser-position { font-size: 28px; font-weight: 700; letter-spacing: -.01em; margin-bottom: 6px; }
+.laser-position.hot { color: var(--danger); }
+.laser-legend { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.laser-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.laser-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.laser-legend .lg-origin { background: var(--accent); }
+.laser-legend .lg-beam { height: 3px; border-radius: 2px; width: 16px; background: var(--success); }
+.laser-legend .lg-cut { height: 3px; border-radius: 2px; width: 16px; background: var(--danger); }
+.laser-legend .lg-person { background: var(--danger); }
+.laser-point-label { paint-order: stroke; stroke: var(--surface-2); stroke-width: 5px; stroke-linejoin: round; }

@@ -26,6 +26,7 @@ const NAV = [
     { to: '/incidents', label: 'Incidents', icon: 'alert', badge: true },
     { to: '/cameras', label: 'Cameras', icon: 'video' },
     { to: '/perimeter', label: 'Perimeter', icon: 'shield' },
+    { to: '/laser', label: 'Laser grid', icon: 'grid' },
   ] },
   { group: 'Operate', items: [{ to: '/drones', label: 'Drones', icon: 'drone' }] },
   { group: 'Manage', items: [{ to: '/settings', label: 'Settings', icon: 'settings' }] },
