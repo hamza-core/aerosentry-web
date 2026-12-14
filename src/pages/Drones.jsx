@@ -13,7 +13,7 @@ import { formatTime } from '../lib/format'
 // What a drone is doing, in words, and the badge colour.
 export function droneStatusText(d) {
   if (d.status === 'Navigating') return { label: `Flying to cell (${d.targetX},${d.targetY})`, tone: 'warn' }
-  if (d.status === 'Arrived') return { label: `Hovering in cell (${d.targetX},${d.targetY})`, tone: 'bad' }
+  if (d.status === 'Arrived') return { label: `Over cell (${d.countX},${d.countY})`, tone: 'bad' }
   if (d.status === 'Returning') return { label: 'Returning home', tone: 'warn' }
   return { label: 'Docked at home', tone: 'ok' }
 }
@@ -44,19 +44,20 @@ export default function Drones() {
   const gridList = grids.data || []
   return (
     <>
-      <PageHeader title="Drones" subtitle="Autonomous response to an intruder, without GPS"
-        actions={<><Badge tone="grey">Simulated</Badge>{isAdmin && gridList.length ? <Button icon="plus" onClick={() => setAdding(true)}>Add drone</Button> : null}</>} />
-      <Notice title="Simulated drone">
-        Until the real drone is connected, the server flies a simulated drone over the laser grid. The beams cut the ground into
-        cells, and the drone knows which cell it is in only by counting the beams it crosses. When the lasers see a person it takes
-        off by itself and flies to their cell, following them when they move; 20 seconds after the beams are clear it
-        flies home. You can also send it to a cell by clicking the grid, or call it back.
+      <PageHeader title="Drones" subtitle="Flies to the cell mapped to a wall section, without GPS"
+        actions={<>{isAdmin && gridList.length ? <Button icon="plus" onClick={() => setAdding(true)}>Add drone</Button> : null}</>} />
+      <Notice title="How the drone finds its way (no GPS)">
+        The drone flies through the laser grid and cuts a beam each time it crosses one. Counting those beams gives its cell:
+        crossing a beam moves it one cell on, cutting the same beam again means it moved back. When a camera raises an alert at a
+        wall section (A1, A2 ...), the drone is sent to the grid cells mapped to that section. A <b>real</b> drone is tracked
+        only by the lasers (a hand or an object cutting the beams stands in for it while testing). A <b>simulated</b> drone is
+        flown by the server. You can also send a drone to a cell by clicking the grid, or call it back.
       </Notice>
       <ErrorText message={drones.error || grids.error} />
 
       {gridList.length === 0 ? (
         <Card><Empty icon="grid" title="Add a laser grid first" action={isAdmin ? <Link to="/perimeter" className="btn">Go to Perimeter</Link> : null}>
-          A drone flies over a laser grid: it waits at the grid's drone corner and flies to the square where the lasers see a person.
+          A drone flies over a laser grid: it waits at the grid's drone corner and is sent to the cells mapped to a wall section.
         </Empty></Card>
       ) : drones.list.length === 0 ? (
         <Card><Empty icon="drone" title="No drone yet" action={isAdmin ? <Button onClick={() => setAdding(true)}>Add a drone</Button> : null}>
@@ -87,7 +88,6 @@ function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
   useEffect(() => { flights.reload({ quiet: true }) }, [s.flightId, s.status === 'Arrived']) // eslint-disable-line react-hooks/exhaustive-deps
 
   const text = droneStatusText(s)
-  const person = laser.data?.points?.[0]
   const sendTo = (x, y) => run(() => droneService.dispatch(propertyId, drone.id, x, y))
   const atHome = s.status === 'Idle'
 
@@ -97,9 +97,6 @@ function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
         actions={<Badge tone={text.tone} dot>{text.label}</Badge>}>
         {laser.data ? <LaserGridLive state={laser.data} drones={[s]} onPickCell={sendTo} /> : <PageSkeleton rows={2} />}
         <div className="btn-row" style={{ marginTop: 12 }}>
-          <Button busy={busy} disabled={!person} onClick={() => sendTo(person.x, person.y)}>
-            {person ? `Send to intruder cell (${person.x},${person.y})` : 'No intruder on the lasers'}
-          </Button>
           <Button variant="secondary" busy={busy} disabled={atHome} onClick={() => run(() => droneService.recall(propertyId, drone.id))}>Return home</Button>
           {isAdmin ? <Button variant="danger-ghost" icon="trash" onClick={() => setDeleting(true)}>Remove</Button> : null}
         </div>
@@ -113,7 +110,7 @@ function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
             ['Beams crossed', `X ${s.countX} · Y ${s.countY}${s.lastCrossed && !atHome ? ` (last: ${s.lastCrossed})` : ''}`],
             ['Cell', atHome ? '(0,0), at home' : `(${s.countX},${s.countY}) · ${s.xMeters} m, ${s.yMeters} m from home`],
             ['Target cell', s.targetX !== null && s.targetX !== undefined ? `(${s.targetX},${s.targetY})` : 'none'],
-            ['Drone', drone.isSimulated ? 'Simulated by the server' : 'Real drone'],
+            ['Drone', drone.isSimulated ? 'Simulated by the server' : 'Real: tracked by the lasers'],
           ]} />
         </Card>
         <Card title="Flight log" flush>
@@ -145,11 +142,12 @@ function DronePanel({ drone, propertyId, isAdmin, onRemoved }) {
 function AddDroneDialog({ propertyId, grids, suggestedName, onClose, onCreated }) {
   const [name, setName] = useState(suggestedName)
   const [gridId, setGridId] = useState((grids.find((g) => g.deviceId) || grids[0]).id)
+  const [real, setReal] = useState(false)
   const { run, busy, error } = useAction()
 
   async function submit(e) {
     e.preventDefault()
-    const drone = await run(() => droneService.create(propertyId, { name: name.trim(), laserGridId: gridId }))
+    const drone = await run(() => droneService.create(propertyId, { name: name.trim(), laserGridId: gridId, isSimulated: !real }))
     if (drone) onCreated(drone)
   }
 
@@ -162,7 +160,13 @@ function AddDroneDialog({ propertyId, grids, suggestedName, onClose, onCreated }
             {grids.map((g) => <option key={g.id} value={g.id}>{g.name} ({g.columns} × {g.rows})</option>)}
           </select>
         </Field>
-        <p className="footnote">The drone waits at the grid's drone corner (0,0). It is simulated by the server until the real drone is connected.</p>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input type="checkbox" checked={real} onChange={(e) => setReal(e.target.checked)} />
+          Real drone: its position comes from the lasers it cuts
+        </label>
+        <p className="footnote">The drone waits at the grid's drone corner, cell (0,0). {real
+          ? 'A real drone (or a hand / object cutting the beams while you test) is tracked only by the laser beams it crosses.'
+          : 'A simulated drone is flown by the server: it counts the beams it crosses by itself.'}</p>
         <ErrorText message={error} />
         <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>

@@ -23,7 +23,4 @@ export const perimeterService = {
   // The real lasers. live = the grid right now (then follow LASER_STATE in network/alertLive.js).
   laserLive: (propertyId, gridId) => network.get('/laser-grids/live', { propertyId, gridId }),
   laserCuts: (propertyId, gridId, take = 30) => network.get('/laser-grids/cuts', { propertyId, gridId, take }),
-  // Pretend beams are cut (drone coordinates), to test without the lasers. Empty lists = all clear.
-  simulateLaser: (propertyId, gridId, cutX, cutY) =>
-    network.post('/laser-grids/simulate', { cutX, cutY }, { propertyId, gridId }),
 }

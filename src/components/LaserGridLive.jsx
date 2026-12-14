@@ -1,22 +1,19 @@
 // Draws a laser grid as seen from above, the way it is built: lasers on the TOP and LEFT edges, receivers opposite.
 // The beams cut the ground into equal CELLS: 4 X beams and 4 Y beams make 5 x 5 cells.
-// Cut beams are red. Someone who cuts X beam x and Y beam y is in CELL (x, y): the cell whose far edges (seen from the
-// drone's corner) are those two beams. A red dot marks the middle of that cell, and the drone flies to the same cell.
-// A drone is drawn in the MIDDLE of the cell it is in. It knows that cell only by counting the beams it crossed;
-// the beam it crossed last lights up blue while it flies.
-// The numbers are DRONE coordinates: (0,0) is the corner the drone starts from (state.originCorner).
+// The drone has no GPS: it flies THROUGH this grid and cuts a beam each time it crosses one. Cut beams are red.
+// The beams cut the ground into equal CELLS: 4 X beams and 4 Y beams make 5 x 5 cells, counted from the drone's corner:
+// cell (0,0) is the drone's home, before the first beam. Crossing a beam moves the drone one cell on; cutting the same beam
+// again means it moved back. The drone is drawn in the MIDDLE of its cell; the beam it crossed last lights up blue while it
+// flies. The numbers are DRONE coordinates: (0,0) is the corner the drone starts from (state.originCorner).
 //
 // state: the LaserState from the backend.
-// onPickCell(x, y): optional, called when a cell is clicked (laser page: put a person there; drones page: send the drone).
-// intruderCells: with onPickCell, only the cells a person can be found in are clickable (not the last row / column,
-// which has no beam beyond it).
-// onPickBeam(axis, n): optional, called when ONE beam is clicked ('X' or 'Y', its number): cut / restore just that beam.
+// onPickCell(x, y): optional, called when a cell is clicked (drones page: send the drone there).
 // drones: optional DroneStatus list from the backend.
 
 const CELL = 64         // pixels per cell
 const PAD = 44          // room for the lasers, receivers and numbers
 
-export default function LaserGridLive({ state, onPickCell, intruderCells, onPickBeam, drones = [] }) {
+export default function LaserGridLive({ state, onPickCell, drones = [] }) {
   const cols = state.columns          // X beams; there are cols + 1 cells across
   const rows = state.rows
   const flipX = state.originCorner === 'TopRight' || state.originCorner === 'BottomRight'
@@ -45,11 +42,10 @@ export default function LaserGridLive({ state, onPickCell, intruderCells, onPick
   // the drone's home: cell (0,0), the cell in the drone's corner (drawing position of its top-left corner)
   const homeX = PAD + cellX(0) * CELL
   const homeY = PAD + cellY(0) * CELL
-  const beamClick = (axis, n) => (onPickBeam ? () => onPickBeam(axis, n) : undefined)
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="laser-svg" role="img"
-      aria-label={state.points.length ? `Someone at ${state.points.map((p) => `(${p.x},${p.y})`).join(', ')}` : 'All beams clear'}>
+      aria-label={`Drone in cell (${state.droneX === null || state.droneX === undefined ? 0 : state.droneX},${state.droneY === null || state.droneY === undefined ? 0 : state.droneY})`}>
       {/* the ground, and the drone's home cell (0,0) */}
       <rect x={PAD} y={PAD} width={groundW} height={groundH} rx="6" className="laser-ground" />
       <rect x={homeX + 3} y={homeY + 3} width={CELL - 6} height={CELL - 6} rx="6" className="drone-home" />
@@ -58,7 +54,7 @@ export default function LaserGridLive({ state, onPickCell, intruderCells, onPick
       {/* cells: clickable on the drones page */}
       {onPickCell ? [...Array(cols + 1).keys()].map((c) => [...Array(rows + 1).keys()].map((r) => {
         const x = cellX(c), y = cellY(r)
-        const allowed = !intruderCells || (x < cols && y < rows)
+        const allowed = true
         return (
           <rect key={`c${c}-${r}`} x={PAD + c * CELL} y={PAD + r * CELL} width={CELL} height={CELL} className={allowed ? 'laser-cell pickable' : 'laser-cell'}
             onClick={allowed ? () => onPickCell(x, y) : undefined}>
@@ -74,7 +70,6 @@ export default function LaserGridLive({ state, onPickCell, intruderCells, onPick
         return (
           <g key={`bx${i}`}>
             <line x1={bx(i)} y1={PAD - 10} x2={bx(i)} y2={PAD + groundH + 10} className={cls} />
-            {onPickBeam ? <line x1={bx(i)} y1={PAD - 30} x2={bx(i)} y2={PAD + groundH + 22} className="laser-beam-hit" onClick={beamClick('X', n)}><title>{`Cut / restore beam x${n}`}</title></line> : null}
             <rect x={bx(i) - 6} y={PAD - 22} width="12" height="12" rx="2" className="laser-emitter" />
             <circle cx={bx(i)} cy={PAD + groundH + 16} r="6" className={cutX.has(n) ? 'laser-receiver cut' : 'laser-receiver'} />
             <text x={bx(i)} y={PAD - 28} className="laser-label">x{n}</text>
@@ -89,7 +84,6 @@ export default function LaserGridLive({ state, onPickCell, intruderCells, onPick
         return (
           <g key={`by${j}`}>
             <line x1={PAD - 10} y1={by(j)} x2={PAD + groundW + 10} y2={by(j)} className={cls} />
-            {onPickBeam ? <line x1={PAD - 40} y1={by(j)} x2={PAD + groundW + 22} y2={by(j)} className="laser-beam-hit" onClick={beamClick('Y', n)}><title>{`Cut / restore beam y${n}`}</title></line> : null}
             <rect x={PAD - 22} y={by(j) - 6} width="12" height="12" rx="2" className="laser-emitter" />
             <circle cx={PAD + groundW + 16} cy={by(j)} r="6" className={cutY.has(n) ? 'laser-receiver cut' : 'laser-receiver'} />
             <text x={PAD - 30} y={by(j) + 4} className="laser-label" textAnchor="end">y{n}</text>
@@ -99,20 +93,6 @@ export default function LaserGridLive({ state, onPickCell, intruderCells, onPick
 
       {/* beam crossings: small dots */}
       {xs.map((i) => ys.map((j) => <circle key={`p${i}-${j}`} cx={bx(i)} cy={by(j)} r="3" className="laser-dot" />))}
-
-      {/* someone found: a red dot in the middle of their cell */}
-      {state.points.map((pt) => {
-        const px = PAD + (cellX(pt.x) + 0.5) * CELL
-        const py = PAD + (cellY(pt.y) + 0.5) * CELL
-        return (
-          <g key={`hit${pt.x}-${pt.y}`} className="laser-cross">
-            <circle cx={px} cy={py} r="16" className="laser-person-pulse" />
-            <circle cx={px} cy={py} r="10" className="laser-person" />
-            <text x={px} y={py - 20} className="laser-point-label">({pt.x},{pt.y})</text>
-            <title>{`Someone in cell (${pt.x},${pt.y})`}</title>
-          </g>
-        )
-      })}
 
       {/* drones: in the middle of their cell (x, y in cells; whole numbers = the middle of a cell) */}
       {drones.filter((d) => d.laserGridId === state.gridId).map((d) => {
